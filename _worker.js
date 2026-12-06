@@ -116,7 +116,10 @@ const xhttpPadding=(req,header,key)=>{
 };
 
 // ----------- 共享常量和工具 -----------
+// 固定的兜底 UUID：仅用于 xhttp 标签这类纯字符串场景；配置里的 UUID 首次启动随机生成
 const DEFAULT_UUID = "ef9d104e-ca0e-4202-ba4b-a0afb969c747";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const randomUuid = () => crypto.randomUUID();
 const TRANSPORTS = ["ws", "xhttp", "grpc"];
 // 节点名里的传输标记：W = WebSocket，X = XHTTP，G = gRPC
 const TRANSPORT_BADGE = { ws: "W", xhttp: "X", grpc: "G" };
@@ -127,15 +130,12 @@ const TRANSPORT_UNSUPPORTED = {
     loon: ["xhttp", "grpc"],
     quanx: ["xhttp", "grpc"],
 };
-// 新版存 transports 数组，旧配置只有单个 transport，一并兼容
+// 新版存 transports 数组
 const normalizeTransports = (m) => {
-    const src = Array.isArray(m && m.transports) ? m.transports
-        : (m && typeof m.transport === "string" ? [m.transport] : []);
+    const src = Array.isArray(m?.transports) ? m.transports : [];
     const out = TRANSPORTS.filter((t) => src.includes(t));
     return out.length ? out : ["ws"];
 };
-const DEFAULT_BEST_IP_API = "https://ipdb.api.030101.xyz/?type=bestcf";
-const DEFAULT_PROXY_API = "https://texturl.520jk.cc.cd/csp";
 const SUPPORTED_PROXY_PROTOCOLS = ["socks5", "http", "https", "sstp"];
 const DEFAULT_ECH_SNI = "cloudflare-ech.com";
 const DEFAULT_ECH_DNS = "https://sm2.doh.pub/dns-query";
@@ -170,20 +170,17 @@ function normalizeSubConfig(v) {
 // 面板保存和定时任务回写都走这里，字段只有一处定义，不会出现某条路径漏写。
 function configForStore(cfg, overrides = {}) {
     const m = { ...cfg, ...overrides };
+    const strList = (v) => (Array.isArray(v) ? v.map((x) => String(x || "").trim()).filter(Boolean) : []);
     return {
         uuid: m.uuid,
         password: typeof m.password === "string" ? m.password.trim() : "",
         domains: normalizeDomains(m.domains),
-        proxyIps: Array.isArray(m.proxyIps) ? m.proxyIps : [],
-        entries: Array.isArray(m.entries) ? m.entries : [],
-        proxies: Array.isArray(m.proxies) ? m.proxies : [],
+        proxyIps: strList(m.proxyIps),
+        entries: strList(m.entries),
+        proxies: normalizeProxies(m.proxies),
         globalProxy: !!m.globalProxy,
         subConvertBase: normalizeServiceBase(m.subConvertBase) || DEFAULT_SUBCONVERTER_BASE,
         subConfig: normalizeSubConfig(m.subConfig),
-        bestIpApi: m.bestIpApi || DEFAULT_BEST_IP_API,
-        autoUpdateBestIp: !!m.autoUpdateBestIp,
-        proxyApi: typeof m.proxyApi === "string" ? m.proxyApi.trim() : "",
-        autoUpdateProxies: !!m.autoUpdateProxies,
         proxyProtocols: (m.proxyProtocols && m.proxyProtocols.length) ? m.proxyProtocols : SUPPORTED_PROXY_PROTOCOLS,
         protocols: (m.protocols && m.protocols.length) ? m.protocols : ["vless", "trojan"],
         transports: normalizeTransports(m),
@@ -197,7 +194,7 @@ function configForStore(cfg, overrides = {}) {
     };
 }
 const DEFAULT_CONFIG = {
-    uuid: DEFAULT_UUID,
+    uuid: "",                  // 首次启动随机生成并落库，见 getUserConfig
     password: "admin",        // 面板访问密码，默认 admin
     domains: [],               // 优选IP：[{ip, remark}]
     proxyIps: [],              // ProxyIP：[host 或 host:port]
@@ -206,8 +203,6 @@ const DEFAULT_CONFIG = {
     globalProxy: false,        // true 只走其它代理；false 优先直连，失败回退其它代理
     subConvertBase: DEFAULT_SUBCONVERTER_BASE,   // 订阅转换服务（subconverter 根地址）
     subConfig: "",                             // 订阅转换配置文件（仅 clash）
-    bestIpApi: DEFAULT_BEST_IP_API, autoUpdateBestIp: false,
-    proxyApi: DEFAULT_PROXY_API, autoUpdateProxies: false,
     proxyProtocols: SUPPORTED_PROXY_PROTOCOLS,
     protocols: ["vless", "trojan"],
     transports: ["ws"],                        // 传输层，可多选：ws / xhttp / grpc
@@ -230,6 +225,34 @@ function normalizeList(arr, key, dedupe) {
 }
 const normalizeDomains = (arr) => normalizeList(arr, "ip", true);
 const normalizeProxies = (arr) => normalizeList(arr, "proxy", false);
+const isHttpUrl = (s) => /^https?:\/\//i.test(String(s || "").trim());
+// 判断列表条目是不是 API 源。
+// 「优选IP/域名」里 http(s):// 一律是源；「其它代理」本来就有 https://user:pass@host:port 这种写法，
+// 只有带路径或查询串的才算源，否则会被误当成源、把代理节点丢掉
+function isApiUrl(s, proxyList) {
+    const v = String(s || "").trim();
+    if (!isHttpUrl(v)) return false;
+    if (!proxyList) return true;
+    try {
+        const u = new URL(v);
+        if ((u.pathname && u.pathname !== "/") || u.search) return true;
+        return !u.port && !u.username;
+    } catch {
+        return false;
+    }
+}
+
+// 裸 http(s)://host：无路径、无查询串、无端口、无账号。
+// 这种写法既是订阅源、又像默认 80/443 的 http(s) 代理，静态判定分不出来
+function isBareHttpSource(s) {
+    if (!isHttpUrl(s)) return false;
+    try {
+        const u = new URL(String(s).trim());
+        return (!u.pathname || u.pathname === "/") && !u.search && !u.port && !u.username;
+    } catch {
+        return false;
+    }
+}
 
 // 解析其它代理订阅文本：每行 protocol://[user:pass@]host:port#备注，仅保留所选协议类型的节点
 function parseProxyApiList(text, protocols) {
@@ -272,19 +295,12 @@ function splitHostPort(addr) {
 // 去掉 IPv6 方括号的 host
 const bareHost = (addr) => splitHostPort(addr).host.replace(/^\[|\]$/g, "");
 
-// ProxyIP 写法：host / host:port / [ipv6]:port
-// 未写端口时固定 443：它是 443 上的反代服务，按目标端口去连多数连不上
-function splitProxyIp(proxyIp) {
-    const s = String(proxyIp || "").trim();
-    if (s.startsWith("[")) {
-        const m = s.match(/^\[([^\]]+)\](?::(\d{1,5}))?$/);
-        if (m) return { host: m[1], port: m[2] ? Number(m[2]) : 443 };
-    }
-    const i = s.lastIndexOf(":");
-    if (i > 0 && s.indexOf(":") === i && /^\d{1,5}$/.test(s.slice(i + 1)))
-        return { host: s.slice(0, i), port: Number(s.slice(i + 1)) };
-    return { host: s, port: 443 };
-}
+// ProxyIP 写法：host / host:port / [ipv6]:port，未写端口固定 443（它是 443 上的反代服务），
+// 与优选IP 的区别只是去掉 IPv6 方括号
+const splitProxyIp = (proxyIp) => {
+    const { host, port } = splitHostPort(proxyIp);
+    return { host: host.replace(/^\[|\]$/g, ""), port };
+};
 
 // 去重键：host:port，域名不分大小写，避免 1.2.3.4 与 1.2.3.4:443 生成两个同样的节点
 const bestKey = (addr) => `${bareHost(addr).toLowerCase()}:${splitHostPort(addr).port}`;
@@ -530,16 +546,13 @@ function singboxEchHotPatch(singboxText, { uuid, echSni }) {
         return singboxText;
     }
 }
-const SESSION_COOKIE_RE = /(?:^|;\s*)session=([^;]+)/;
 const PANEL_AUTH_RE = /(?:^|;\s*)panel_auth=([^;]+)/;
 
-// 从 cookie 或 URL query 里取 session UUID，都没有返回 null
+// 订阅凭据：URL 上的 pwd/uuid 参数，或 cookie 里的 session
 function getSessionUUID(req, url) {
-    if (url) {
-        const p = url.searchParams.get("pwd") || url.searchParams.get("uuid");
-        if (p) return p;
-    }
-    const m = (req.headers.get("cookie") || "").match(SESSION_COOKIE_RE);
+    const q = url ? (url.searchParams.get("pwd") || url.searchParams.get("uuid")) : "";
+    if (q) return q;
+    const m = (req.headers.get("cookie") || "").match(/(?:^|;\s*)session=([^;]+)/);
     return m ? m[1] : null;
 }
 
@@ -585,15 +598,10 @@ async function verifyPanelToken(token, boot) {
     return diff === 0;
 }
 
-// 面板登录态是否有效：验 panel_auth 签名 token
+// 面板登录态是否有效：验 panel_auth 签名 token，密钥就是当前生效密码
 async function isPanelAuthed(req, url, cfg, env) {
-    const cookie = req.headers.get("cookie") || "";
-    const authToken = (cookie.match(PANEL_AUTH_RE) || [])[1];
-    if (authToken) {
-        const boot = getPanelBoot(env, cfg);
-        if (await verifyPanelToken(authToken, boot)) return true;
-    }
-    return false;
+    const authToken = ((req.headers.get("cookie") || "").match(PANEL_AUTH_RE) || [])[1];
+    return authToken ? verifyPanelToken(authToken, getPanelPassword(env, cfg)) : false;
 }
 
 // 面板密码：优先基础配置里保存的 password，其次环境变量 PASSWORD，都没有则默认 admin
@@ -601,13 +609,7 @@ function getPanelPassword(env, cfg) {
     const saved = typeof cfg.password === "string" ? cfg.password.trim() : "";
     if (saved) return saved;
     const envPw = typeof env?.PASSWORD === "string" ? env.PASSWORD.trim() : "";
-    if (envPw) return envPw;
-    return "admin";
-}
-
-// 签名密钥：绑定当前生效密码，改密码后旧 token 自动失效
-function getPanelBoot(env, cfg) {
-    return getPanelPassword(env, cfg);
+    return envPw || "admin";
 }
 
 // 配置读缓存。隧道每条连接都要读一次配置，测速时几十条并发一起读，
@@ -617,51 +619,24 @@ let cfgCache = null;
 let cfgCacheAt = 0;
 const CFG_TTL_MS = 3000;
 
+// 读配置：存储内容一律走 configForStore 归一化，字段只在那一处定义。
+// 缓存是为了隧道连接不排队等 KV（测速并发时握手延迟会变大）。
 async function getUserConfig(env) {
     if (cfgCache && Date.now() - cfgCacheAt < CFG_TTL_MS) return cfgCache;
-    const fallback = { ...DEFAULT_CONFIG };
-    // SUBCONVERTER_BASE 环境变量作为「部署级默认值」：存储里没有 subConvertBase 时生效。
-    // 面板上保存过一次之后以面板里的值为准。
+    const fallback = { ...DEFAULT_CONFIG, uuid: randomUuid() };
+    // SUBCONVERTER_BASE 环境变量作为「部署级默认值」：存储里没有 subConvertBase 时生效
     const envBase = normalizeServiceBase(env?.SUBCONVERTER_BASE);
     if (envBase) fallback.subConvertBase = envBase;
     try {
-        const cfg = await env.JKPanel?.get("user_config", "json");
-        const m = cfg || {};
-        m.domains = normalizeDomains(m.domains);
-        // 旧单值迁移：s5 → proxies；proxyIp → proxyIps
-        if (!Array.isArray(m.proxies)) {
-            m.proxies = (typeof m.s5 === "string" && m.s5.trim()) ? [{ proxy: m.s5.trim(), remark: "" }] : [];
-        } else {
-            m.proxies = normalizeProxies(m.proxies);
-        }
-        if (!Array.isArray(m.proxyIps)) {
-            m.proxyIps = (typeof m.proxyIp === "string" && m.proxyIp.trim()) ? [m.proxyIp.trim()] : [];
-        } else {
-            m.proxyIps = m.proxyIps.map((x) => String(x || "").trim()).filter(Boolean);
-        }
-        m.entries = (Array.isArray(m.entries) ? m.entries : []).map((x) => String(x || "").trim()).filter(Boolean);
-        m.globalProxy = !!m.globalProxy;
-        m.bestIpApi = m.bestIpApi || DEFAULT_BEST_IP_API;
-        m.subConvertBase = normalizeServiceBase(m.subConvertBase) || fallback.subConvertBase;
-        m.subConfig = normalizeSubConfig(m.subConfig);
-        m.autoUpdateBestIp = !!m.autoUpdateBestIp;
-        m.proxyApi = (typeof m.proxyApi === "string" && m.proxyApi.trim()) || DEFAULT_PROXY_API;
-        m.autoUpdateProxies = !!m.autoUpdateProxies;
-        m.proxyProtocols = (Array.isArray(m.proxyProtocols) && m.proxyProtocols.length) ? m.proxyProtocols : SUPPORTED_PROXY_PROTOCOLS;
-        if (!Array.isArray(m.protocols) || !m.protocols.length) m.protocols = ["vless", "trojan"];
-        // 旧配置只有单个 transport，读出来时统一成数组
-        m.transports = normalizeTransports(m);
-        m.ech = !!m.ech;
-        if (!m.echConfig || typeof m.echConfig !== "object" || Array.isArray(m.echConfig)) m.echConfig = {};
-        let echSni = typeof m.echConfig.sni === "string" ? m.echConfig.sni.trim() : "";
-        let echDns = typeof m.echConfig.dns === "string" ? m.echConfig.dns.trim() : "";
-        m.echConfig.sni = echSni || DEFAULT_ECH_SNI;
-        m.echConfig.dns = echDns || DEFAULT_ECH_DNS;
-        m.password = (typeof m.password === "string" && m.password.trim()) || DEFAULT_CONFIG.password;
-        // 旧 domain 单值并入 domains
-        const d = (m.domain || "").trim();
-        if (d && !m.domains.some((x) => x.ip === d)) m.domains.unshift({ ip: d, remark: "" });
-        cfgCache = { ...fallback, ...m };
+        const stored = (await env.JKPanel?.get("user_config", "json")) || {};
+        // 没有合法 UUID 时生成一个并落库，保证订阅地址与节点凭据此后不再变化
+        const needUuid = typeof stored.uuid !== "string" || !UUID_RE.test(stored.uuid.trim());
+        cfgCache = configForStore({ ...fallback, ...stored }, {
+            uuid: needUuid ? fallback.uuid : stored.uuid.trim(),
+            password: (typeof stored.password === "string" && stored.password.trim()) || fallback.password,
+            subConvertBase: normalizeServiceBase(stored.subConvertBase) || fallback.subConvertBase,
+        });
+        if (needUuid) { try { await env.JKPanel?.put("user_config", JSON.stringify(cfgCache)); } catch {} }
         cfgCacheAt = Date.now();
         return cfgCache;
     } catch {
@@ -2730,8 +2705,9 @@ export default {
         // 取 workerHost / 优选IP(domains) / 入口地址(entries)；入口地址为空时用本项目域名
         const getDomains = (request, cfg) => {
             const workerHost = new URL(request.url).hostname;
-            // cfg.domains 在 getUserConfig 已归一化，此处仅兜底非数组
-            const domains = Array.isArray(cfg.domains) && cfg.domains.length ? cfg.domains : [{ ip: workerHost, remark: "" }];
+            // API 源条目（http/https 开头）不参与建节点，只在拉订阅时被请求
+            const plain = (Array.isArray(cfg.domains) ? cfg.domains : []).filter((d) => d && d.ip && !isHttpUrl(d.ip));
+            const domains = plain.length ? plain : [{ ip: workerHost, remark: "" }];
             const entries = (cfg.entries || []).length ? cfg.entries : [workerHost];
             return { workerHost, domains, entries };
         };
@@ -2742,7 +2718,9 @@ export default {
         const nodeHost = (h) => (h.includes(":") && !h.startsWith("[") ? `[${h}]` : h);
         const buildNodes = (cfg, lists) => {
             const nodes = [];
-            const proxies = cfg.proxies || [];
+            // 带路径/查询串的 http(s) 条目是订阅源，不参与建节点；
+            // 裸 http(s)://host 已被 runAutoUpdate 判定并退回成代理，这里必须放行
+            const proxies = (cfg.proxies || []).filter((p) => p && p.proxy && (!isApiUrl(p.proxy, true) || isBareHttpSource(p.proxy)));
             const proxyIps = cfg.proxyIps || [];
             for (const d of lists.domains) {
                 const a = splitHostPort(d.ip);
@@ -3153,7 +3131,7 @@ export default {
         // 代理流量不限定路径：客户端会把服务名、session 段按自己的方式拼进路径，各版本拼法不同，
         // 死盯伪装路径只会让一部分连接 404（表现就是测速 -1、gRPC 直接连不上）。
         // 只把面板自己的接口和首页登录排除掉。
-        const panelApi = url.pathname === "/api/config" || url.pathname === "/api/fetch-best-ip" || url.pathname === "/api/fetch-proxies";
+        const panelApi = url.pathname === "/api/config";
         if (req.method === "POST" && req.body && !panelApi &&
             url.pathname !== "/" && url.pathname !== "/index.html") {
             const userConfig = await getUserConfig(env);
@@ -3174,71 +3152,16 @@ export default {
             );
         }
 
-        if (url.pathname === "/api/fetch-best-ip") {
-            const userConfig = await getUserConfig(env);
-            let apiUrl = userConfig.bestIpApi || DEFAULT_BEST_IP_API;
-            // 面板上未保存的列表优先，避免合并基准与页面不一致
-            let currentDomains = userConfig.domains;
-            try {
-                const body = await req.json();
-                if (body.apiUrl) apiUrl = body.apiUrl;
-                if (Array.isArray(body.domains)) currentDomains = body.domains;
-            } catch {}
-            // 面板身份校验用 panel_auth（或旧 session=uuid 兼容）
-            if (!(await isPanelAuthed(req, url, userConfig, env))) return json({ error: "请先登录" }, 401);
-            
-            try {
-                const text = await fetchTextWithTimeout(apiUrl, ACCEPT_HTML, AUTO_FETCH_TIMEOUT_MS);
-                const ips = parseBestIpList(text);
-                if (!ips.length) return json({ success: false, error: "未获取到优选IP/域名" });
-                // 与订阅自动拉取同一套合并逻辑：整批替换「优选」条目，保留手动填写的条目
-                const domains = mergeBestIps(currentDomains, ips);
-                const added = domains.filter((d) => (d.remark || "").startsWith("优选")).length;
-                return json({ success: true, added, domains });
-            } catch (error) {
-                return json({ success: false, error: error.message }, 500);
-            }
-        }
-
-        if (url.pathname === "/api/fetch-proxies") {
-            const userConfig = await getUserConfig(env);
-            let apiUrl = userConfig.proxyApi || "";
-            let protocols = userConfig.proxyProtocols || SUPPORTED_PROXY_PROTOCOLS;
-            let currentProxies = userConfig.proxies || [];
-            try {
-                const body = await req.json();
-                if (body.apiUrl) apiUrl = body.apiUrl;
-                if (Array.isArray(body.protocols) && body.protocols.length) protocols = body.protocols;
-                if (Array.isArray(body.proxies)) currentProxies = body.proxies;
-            } catch {}
-            if (!(await isPanelAuthed(req, url, userConfig, env))) return json({ error: "请先登录" }, 401);
-            if (!apiUrl) return json({ error: "未配置其它代理 API 地址" }, 400);
-            try {
-                const text = await fetchTextWithTimeout(apiUrl, ACCEPT_TEXT, AUTO_FETCH_TIMEOUT_MS);
-                const fresh = parseProxyApiList(text, protocols);
-                if (!fresh.length) return json({ success: false, error: "未获取到其它代理" });
-                // 与订阅自动拉取同一套合并逻辑
-                const proxies = mergeProxies(currentProxies, fresh);
-                const added = proxies.filter((p) => (p.remark || "").startsWith("优选")).length;
-                return json({ success: true, added, proxies });
-            } catch (error) {
-                return json({ success: false, error: error.message }, 500);
-            }
-        }
-
         if (url.pathname === "/api/config") {
             const userConfig = await getUserConfig(env);
-            if (req.method === "GET") {
-                if (!(await isPanelAuthed(req, url, userConfig, env))) return json({ error: "请先登录" }, 401);
-                return json(userConfig);
-            } else if (req.method === "POST") {
+            if (!(await isPanelAuthed(req, url, userConfig, env))) return json({ error: "请先登录" }, 401);
+            if (req.method === "GET") return json(userConfig);
+            if (req.method === "POST") {
                 try {
                     const incoming = await req.json();
-                    // 面板身份校验用 panel_auth（或旧 session=uuid 兼容）
-                    if (!(await isPanelAuthed(req, url, userConfig, env))) return json({ error: "请先登录" }, 401);
                     const newUUID = typeof incoming.uuid === "string" ? incoming.uuid.trim() : "";
                     if (!newUUID) return json({ error: "UUID不能为空" }, 400);
-                    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(newUUID))
+                    if (!UUID_RE.test(newUUID))
                         return json({ error: "UUID格式不正确，需为标准 UUID（8-4-4-4-12 十六进制）" }, 400);
                     if (typeof incoming.subConvertBase === "string" &&
                         incoming.subConvertBase.trim() &&
@@ -3248,25 +3171,7 @@ export default {
                         incoming.subConfig.trim() &&
                         !normalizeSubConfig(incoming.subConfig))
                         return json({ error: "配置文件地址格式不正确，需是 http(s):// 开头的 .ini 地址（不要带 ? 参数）" }, 400);
-                    let domains = normalizeDomains(incoming.domains);
-                    if (incoming.domain) {
-                        const d = (incoming.domain + "").trim();
-                        if (d && !domains.some((x) => x.ip === d))
-                            domains.unshift({ ip: d, remark: "" });
-                    }
-                    const proxies = (Array.isArray(incoming.proxies) ? incoming.proxies : [])
-                        .map((x) => typeof x === "string" ? { proxy: x.trim(), remark: "" } : (x && { proxy: String(x.proxy || "").trim(), remark: String(x.remark || "").trim() }))
-                        .filter((x) => x && x.proxy);
-                    if (!proxies.length && incoming.s5) proxies.push({ proxy: String(incoming.s5).trim(), remark: "" });
-                    const proxyIps = (Array.isArray(incoming.proxyIps) ? incoming.proxyIps : [])
-                        .map((x) => String(x || "").trim()).filter(Boolean);
-                    if (!proxyIps.length && incoming.proxyIp) proxyIps.push(String(incoming.proxyIp).trim());
-                    const entries = (Array.isArray(incoming.entries) ? incoming.entries : [])
-                        .map((x) => String(x || "").trim()).filter(Boolean);
-                    const normalized = configForStore(incoming, {
-                        uuid: newUUID,
-                        domains, proxyIps, entries, proxies,
-                    });
+                    const normalized = configForStore(incoming, { uuid: newUUID });
                     if (env.JKPanel)
                         await env.JKPanel.put("user_config", JSON.stringify(normalized));
                     cfgCache = null;
@@ -3292,27 +3197,20 @@ export default {
                 req.headers.get("subconverter-request") ||
                 req.headers.get("subconverter-version") ||
                 ua.includes("subconverter");
-            let 订阅类型 = isSubConverterRequest
+            // 输出格式：b64/转换器请求固定 mixed，其次显式 target，再按 URL 参数与 UA 猜
+            const 订阅类型 = isSubConverterRequest
                 ? "mixed"
                 : url.searchParams.has("target")
                   ? url.searchParams.get("target")
-                  : url.searchParams.has("clash") ||
-                      ua.includes("clash") ||
-                      ua.includes("meta") ||
-                      ua.includes("mihomo")
-                    ? "clash"
-                    : url.searchParams.has("sb") ||
-                        url.searchParams.has("singbox") ||
-                        ua.includes("singbox") ||
-                        ua.includes("sing-box")
-                      ? "singbox"
-                      : url.searchParams.has("surge") || ua.includes("surge")
-                        ? "surge&ver=4"
-                        : url.searchParams.has("quanx") || ua.includes("quantumult")
-                          ? "quanx"
-                          : url.searchParams.has("loon") || ua.includes("loon")
-                            ? "loon"
-                            : "mixed";
+                  : (() => {
+                        const hit = (ps, us) => ps.some((p) => url.searchParams.has(p)) || us.some((u) => ua.includes(u));
+                        if (hit(["clash"], ["clash", "meta", "mihomo"])) return "clash";
+                        if (hit(["sb", "singbox"], ["singbox", "sing-box"])) return "singbox";
+                        if (hit(["surge"], ["surge"])) return "surge&ver=4";
+                        if (hit(["quanx"], ["quantumult"])) return "quanx";
+                        if (hit(["loon"], ["loon"])) return "loon";
+                        return "mixed";
+                    })();
             const out = [];
             const protocols = Array.isArray(userConfig.protocols) && userConfig.protocols.length > 0
                 ? userConfig.protocols
@@ -3441,7 +3339,7 @@ export default {
                     pwd = formData.get("pwd");
                 } catch {}
                 if (pwd && pwd === panelPw) {
-                    const token = await makePanelToken(getPanelBoot(env, userConfig), Date.now() + 86400 * 1000);
+                    const token = await makePanelToken(getPanelPassword(env, userConfig), Date.now() + 86400 * 1000);
                     return new Response(null, {
                         status: 303,
                         headers: {
@@ -3465,108 +3363,18 @@ export default {
 	<title>ZQ-JKPanel</title>
 	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%232563eb%22%2F%3E%3Cstop%20offset%3D%22.55%22%20stop-color%3D%22%233b82f6%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%237c3aed%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20x%3D%226.5%22%20y%3D%226.5%22%20width%3D%2251%22%20height%3D%2251%22%20rx%3D%229.5%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-opacity%3D%22.38%22%20stroke-width%3D%221.6%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2241%22%20text-anchor%3D%22middle%22%20font-family%3D%22-apple-system%2CBlinkMacSystemFont%2C'Segoe%20UI'%2CRoboto%2CArial%2Csans-serif%22%20font-size%3D%2225%22%20font-weight%3D%22800%22%20fill%3D%22%23ffffff%22%20letter-spacing%3D%221%22%3EJK%3C%2Ftext%3E%3C%2Fsvg%3E">
 	<style>
-		:root {
-		    --primary: #2563eb;
-		    --primary-light: #3b82f6;
-		    --primary-dark: #1d4ed8;
-		    --bg-gradient-start: #eff6ff;
-		    --bg-gradient-end: #dbeafe;
-		    --card-bg: rgba(255,255,255,0.95);
-		    --text-primary: #1e3a5f;
-		    --text-secondary: #64748b;
-		    --border-color: #bfdbfe;
-		    --shadow: 0 4px 6px -1px rgba(37,99,235,0.1),0 2px 4px -1px rgba(37,99,235,0.06);
-		    --shadow-lg: 0 20px 25px -5px rgba(37,99,235,0.15),0 10px 10px -5px rgba(37,99,235,0.1);
-		}
-		* { box-sizing: border-box; }
-		body {
-		    font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
-		    margin: 0;
-		    min-height: 100vh;
-		    background: #f4f5f7;
-		    color: var(--text-primary);
-		    line-height: 1.6;
-		    display: flex;
-		    align-items: center;
-		    justify-content: center;
-		}
-		.card {
-		    background: var(--card-bg);
-		    border-radius: 20px;
-		    padding: 32px;
-		    box-shadow: var(--shadow-lg);
-		    border: 1px solid var(--border-color);
-		    max-width: 500px;
-		    width: 90%;
-		    backdrop-filter: blur(10px);
-		}
-		h1 {
-		    margin: 0 0 24px;
-		    font-size: 28px;
-		    font-weight: 700;
-		    text-align: center;
-		    background: linear-gradient(135deg,var(--primary) 0%,var(--primary-light) 100%);
-		    -webkit-background-clip: text;
-		    -webkit-text-fill-color: transparent;
-		    background-clip: text;
-		}
-		.form-group { margin-bottom: 20px; }
-		label {
-		    display: block;
-		    margin-bottom: 8px;
-		    font-weight: 600;
-		    color: var(--text-primary);
-		}
-		input[type="text"], input[type="password"] {
-		    width: 100%;
-		    padding: 14px;
-		    border: 2px solid var(--border-color);
-		    border-radius: 12px;
-		    background: rgba(255,255,255,0.8);
-		    color: var(--text-primary);
-		    font-size: 16px;
-		    box-sizing: border-box;
-		    transition: all .3s ease;
-		}
-		input[type="text"]:focus, input[type="password"]:focus {
-		    outline: none;
-		    border-color: var(--primary);
-		    box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
-		}
-		button {
-		    width: 100%;
-		    background: linear-gradient(135deg,var(--primary) 0%,var(--primary-light) 100%);
-		    color: #fff;
-		    border: none;
-		    border-radius: 12px;
-		    padding: 14px;
-		    font-size: 16px;
-		    font-weight: 600;
-		    cursor: pointer;
-		    transition: all .3s ease;
-		    box-shadow: var(--shadow);
-		}
-		button:hover {
-		    background: linear-gradient(135deg,var(--primary-dark) 0%,var(--primary) 100%);
-		    transform: translateY(-2px);
-		    box-shadow: var(--shadow-lg);
-		}
-		.error {
-		    position: fixed;
-		    top: 20px;
-		    right: 20px;
-		    max-width: min(340px, calc(100vw - 40px));
-		    padding: 11px 15px 11px 13px;
-		    border-radius: 10px;
-		    background: #fff;
-		    border: 1px solid rgba(15,23,42,.08);
-		    border-left: 3px solid #ef4444;
-		    box-shadow: 0 8px 24px rgba(15,23,42,.12);
-		    color: #1f2937;
-		    font-size: 14px;
-		    line-height: 1.55;
-		    text-align: left;
-		}
+		:root{--primary:#2563eb;--primary-light:#3b82f6;--primary-dark:#1d4ed8;--bg-gradient-start:#eff6ff;--bg-gradient-end:#dbeafe;--card-bg:rgba(255,255,255,0.95);--text-primary:#1e3a5f;--text-secondary:#64748b;--border-color:#bfdbfe;--shadow:0 4px 6px -1px rgba(37,99,235,.1),0 2px 4px -1px rgba(37,99,235,.06);--shadow-lg:0 20px 25px -5px rgba(37,99,235,.15),0 10px 10px -5px rgba(37,99,235,.1)}
+		*{box-sizing:border-box}
+		body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;margin:0;min-height:100vh;background:#f4f5f7;color:var(--text-primary);line-height:1.6;display:flex;align-items:center;justify-content:center}
+		.card{background:var(--card-bg);border-radius:20px;padding:32px;box-shadow:var(--shadow-lg);border:1px solid var(--border-color);max-width:500px;width:90%;backdrop-filter:blur(10px)}
+		h1{margin:0 0 24px;font-size:28px;font-weight:700;text-align:center;background:linear-gradient(135deg,var(--primary) 0%,var(--primary-light) 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+		.form-group{margin-bottom:20px}
+		label{display:block;margin-bottom:8px;font-weight:600;color:var(--text-primary)}
+		input[type="text"],input[type="password"]{width:100%;padding:14px;border:2px solid var(--border-color);border-radius:12px;background:rgba(255,255,255,.8);color:var(--text-primary);font-size:16px;box-sizing:border-box;transition:all .3s ease}
+		input[type="text"]:focus,input[type="password"]:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+		button{width:100%;background:linear-gradient(135deg,var(--primary) 0%,var(--primary-light) 100%);color:#fff;border:none;border-radius:12px;padding:14px;font-size:16px;font-weight:600;cursor:pointer;transition:all .3s ease;box-shadow:var(--shadow)}
+		button:hover{background:linear-gradient(135deg,var(--primary-dark) 0%,var(--primary) 100%);transform:translateY(-2px);box-shadow:var(--shadow-lg)}
+		.error{position:fixed;top:20px;right:20px;max-width:min(340px,calc(100vw - 40px));padding:11px 15px 11px 13px;border-radius:10px;background:#fff;border:1px solid rgba(15,23,42,.08);border-left:3px solid #ef4444;box-shadow:0 8px 24px rgba(15,23,42,.12);color:#1f2937;font-size:14px;line-height:1.55;text-align:left}
 	</style>
 </head>
 <body>
@@ -3591,19 +3399,6 @@ export default {
             const origin = new URL(req.url).origin;
             const subUrl = `${origin}/sub?pwd=${userUUID}`;
             const lists = getDomains(req, userConfig);
-            const nodes = expandNodes(buildNodes(userConfig, lists), userConfig.transports);
-            const allNodeUris = [];
-            const protocols = Array.isArray(userConfig.protocols) && userConfig.protocols.length > 0
-                ? userConfig.protocols
-                : ["vless", "trojan"];
-            const echParam = buildEchParam(userConfig);
-            for (const n of nodes) {
-                if (protocols.includes("vless"))
-                    allNodeUris.push(buildUri("vless", n.raw, userUUID, nodeName("V", n.transport, n.label), lists.workerHost, n.addr, n.port || 443, echParam, n.transport, userConfig.grpcMode));
-                if (protocols.includes("trojan"))
-                    allNodeUris.push(buildUri("trojan", n.raw, userUUID, nodeName("T", n.transport, n.label), lists.workerHost, n.addr, n.port || 443, echParam, n.transport, userConfig.grpcMode));
-            }
-            const allNodesJson = JSON.stringify(allNodeUris);
             const html = `
 <!doctype html>
 <html lang="zh-CN">
@@ -3780,7 +3575,7 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 								<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
 							</button>
 						</div>
-						<input type="text" id="uuid" name="uuid" required placeholder="标准格式 8-4-4-4-12 位十六进制，例 ef9d104e-ca0e-4202-ba4b-a0afb969c747">
+						<input type="text" id="uuid" name="uuid" required placeholder="首次访问自动生成，也可点上方按钮重新生成">
 					</div>
 					<div class="form-group">
 						<label>协议类型</label>
@@ -3853,19 +3648,10 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 								<div class="label-with-link">
 									<label style="margin:0">优选IP/域名</label>
 									<a href="https://ipdb.030101.xyz/bestcfv4/" target="_blank" rel="nofollow noopener" class="link-arrow" title="优选IP/域名地址"><svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M3.5 9.5L9.5 3.5M9.5 3.5H5M9.5 3.5V8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-									<button type="button" id="toggleBestIpSettings" style="margin-left:8px;padding:6px 12px;min-width:auto;flex:none;background:#DAE9FE;color:#2563eb;border-radius:10px;border:none;font-size:14px;font-weight:600;cursor:pointer">自动优选</button>
-								</div>
-								<div id="bestIpSettings" style="display:none;margin:12px 0;padding:12px;background:#f8fafc;border-radius:8px;border:1px solid #bfdbfe">
-									<div style="margin-bottom:8px">
-										<label style="font-size:13px;font-weight:600;color:#64748b">优选IP/域名 API地址</label>
-										<input type="text" id="bestIpApi" placeholder="${DEFAULT_BEST_IP_API}" style="width:100%;margin-top:4px;padding:8px 12px;border:2px solid #bfdbfe;border-radius:6px;font-size:13px">
-									</div>
-									<label style="display:flex;align-items:center;font-size:13px;font-weight:600;color:#64748b;margin-bottom:8px"><input type="checkbox" id="autoUpdateBestIp" style="margin-right:8px">自动获取优选IP/域名</label>
-									<button type="button" id="fetchBestIp" class="btn btn-success" style="width:100%;min-width:auto;padding:10px 16px;font-size:13px">获取优选IP/域名</button>
 								</div>
 								<div id="domains" class="list"></div>
 								<div class="input-group">
-									<input type="text" id="domainNew" placeholder="格式 host[:端口]，IP 或域名">
+									<input type="text" id="domainNew" placeholder="host[:端口]，或 http(s):// 订阅地址">
 									<input type="text" id="domainRemarkNew" placeholder="输入备注">
 									<button type="button" id="addDomain" class="btn btn-secondary chip">添加</button>
 								</div>
@@ -3898,28 +3684,19 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 									<div class="label-with-link">
 										<label style="margin:0">其它代理</label>
 											<a href="https://github.com/bayueqi/ZQ-CSP" target="_blank" rel="nofollow noopener" class="link-arrow" title="其它代理仓库"><svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M3.5 9.5L9.5 3.5M9.5 3.5H5M9.5 3.5V8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-											<button type="button" id="toggleProxyApiSettings" style="margin-left:8px;padding:6px 12px;min-width:auto;flex:none;background:#DAE9FE;color:#2563eb;border-radius:10px;border:none;font-size:14px;font-weight:600;cursor:pointer">自动优选</button>
 									</div>
-									<div id="proxyApiSettings" style="display:none;margin:12px 0;padding:12px;background:#f8fafc;border-radius:8px;border:1px solid #bfdbfe">
-										<div style="margin-bottom:8px">
-											<label style="font-size:13px;font-weight:600;color:#64748b">其它代理 API地址</label>
-											<input type="text" id="proxyApi" placeholder="${DEFAULT_PROXY_API}" style="width:100%;margin-top:4px;padding:8px 12px;border:2px solid #bfdbfe;border-radius:6px;font-size:13px">
+									<div style="margin-bottom:10px">
+										<label style="font-size:13px;font-weight:600;color:#64748b">订阅源协议类型</label>
+										<div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:6px">
+											<label style="display:flex;align-items:center;font-size:13px;color:#64748b;margin:0"><input type="checkbox" class="proxy-protocol" value="socks5" style="margin-right:4px">socks5</label>
+											<label style="display:flex;align-items:center;font-size:13px;color:#64748b;margin:0"><input type="checkbox" class="proxy-protocol" value="http" style="margin-right:4px">http</label>
+											<label style="display:flex;align-items:center;font-size:13px;color:#64748b;margin:0"><input type="checkbox" class="proxy-protocol" value="https" style="margin-right:4px">https</label>
+											<label style="display:flex;align-items:center;font-size:13px;color:#64748b;margin:0"><input type="checkbox" class="proxy-protocol" value="sstp" style="margin-right:4px">sstp</label>
 										</div>
-										<label style="display:flex;align-items:center;font-size:13px;font-weight:600;color:#64748b;margin-bottom:8px"><input type="checkbox" id="autoUpdateProxies" style="margin-right:8px">自动获取其它代理</label>
-											<div style="margin-bottom:8px">
-												<label style="font-size:13px;font-weight:600;color:#64748b">协议类型</label>
-												<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">
-													<label style="display:flex;align-items:center;font-size:13px;color:#64748b;margin:0"><input type="checkbox" class="proxy-protocol" value="socks5" style="margin-right:4px">socks5</label>
-													<label style="display:flex;align-items:center;font-size:13px;color:#64748b;margin:0"><input type="checkbox" class="proxy-protocol" value="http" style="margin-right:4px">http</label>
-													<label style="display:flex;align-items:center;font-size:13px;color:#64748b;margin:0"><input type="checkbox" class="proxy-protocol" value="https" style="margin-right:4px">https</label>
-													<label style="display:flex;align-items:center;font-size:13px;color:#64748b;margin:0"><input type="checkbox" class="proxy-protocol" value="sstp" style="margin-right:4px">sstp</label>
-												</div>
-											</div>
-											<button type="button" id="fetchProxies" class="btn btn-success" style="width:100%;min-width:auto;padding:10px 16px;font-size:13px">获取其它代理</button>
 									</div>
 									<div id="proxies" class="list"></div>
 								<div class="input-group">
-									<input type="text" id="proxyNew" placeholder="格式 [协议://]user:pass@host:port">
+									<input type="text" id="proxyNew" placeholder="[协议://]user:pass@host:port，或 http(s):// 订阅地址">
 									<input type="text" id="proxyRemarkNew" placeholder="输入备注">
 									<button type="button" id="addProxy" class="btn btn-secondary chip">添加</button>
 								</div>
@@ -3997,11 +3774,24 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 				document.querySelectorAll('button.copy').forEach(function (b) { b.addEventListener('click', function (e) { doCopy(e.currentTarget); }); });
 
 				document.getElementById('exportNodes').addEventListener('click', async function () {
-					var nodeText = ${allNodesJson}.join('\\n') + '\\n';
-					var b64 = btoa(unescape(encodeURIComponent(nodeText)));
-					var ok = false;
-					if (navigator.clipboard && navigator.clipboard.writeText) { try { await navigator.clipboard.writeText(b64); ok = true; } catch (e) {} }
-					if (!ok) ok = fallbackCopy(b64);
+					// 向 /sub 现取一次，拿到的东西和客户端订阅完全一致：http(s):// 源拉回的 IP/域名也在里面。
+					// 带 b64=1 固定走 base64 原始列表，不受浏览器 UA 被判成 clash/singbox 的影响。
+					var btn = this;
+					if (btn.disabled) return;
+					var label = btn.textContent;
+					btn.disabled = true;
+					btn.textContent = '拉取中…';
+					var b64 = '', ok = false;
+					try {
+						var res = await fetch('${subUrl}&b64=1', { cache: 'no-store' });
+						if (res.ok) b64 = (await res.text()).trim();
+					} catch (e) {}
+					if (b64) {
+						if (navigator.clipboard && navigator.clipboard.writeText) { try { await navigator.clipboard.writeText(b64); ok = true; } catch (e) {} }
+						if (!ok) ok = fallbackCopy(b64);
+					}
+					btn.disabled = false;
+					btn.textContent = label;
 					showToast(ok ? '已导出到剪贴板' : '导出失败', ok ? 'success' : 'error');
 				});
 
@@ -4105,42 +3895,36 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 
 				// 列表渲染
 				function delBtn(onClick) { var d = document.createElement('button'); d.type = 'button'; d.className = 'btn btn-danger chip'; d.textContent = '删除'; d.addEventListener('click', onClick); return d; }
-				function renderStrList(container, rows, placeholder) {
-					container.innerHTML = '';
-					rows.forEach(function (v, idx) {
-						var row = document.createElement('div'); row.className = 'list-item';
-						var a = document.createElement('input'); a.type = 'text'; a.value = v; a.placeholder = placeholder;
-						a.addEventListener('input', function () { rows[idx] = a.value.trim(); });
-						row.appendChild(a);
-						row.appendChild(delBtn(function () { rows.splice(idx, 1); renderStrList(container, rows, placeholder); }));
-						container.appendChild(row);
-					});
-				}
-				function renderPairList(container, rows, p1, p2) {
+				// 列表渲染：rows 是字符串就出一列，是 {first, second} 就出地址 + 备注两列
+				function renderList(container, rows, p1, p2) {
 					container.innerHTML = '';
 					rows.forEach(function (it, idx) {
+						var pair = typeof it === 'object';
 						var row = document.createElement('div'); row.className = 'list-item';
-						var a = document.createElement('input'); a.type = 'text'; a.value = it.first; a.placeholder = p1;
-						var b = document.createElement('input'); b.type = 'text'; b.value = it.second; b.placeholder = p2;
-						a.addEventListener('input', function () { it.first = a.value.trim(); });
-						b.addEventListener('input', function () { it.second = b.value.trim(); });
-						row.appendChild(a); row.appendChild(b);
-						row.appendChild(delBtn(function () { rows.splice(idx, 1); renderPairList(container, rows, p1, p2); }));
+						var a = document.createElement('input'); a.type = 'text'; a.value = pair ? it.first : it; a.placeholder = p1;
+						a.addEventListener('input', function () { if (pair) it.first = a.value.trim(); else rows[idx] = a.value.trim(); });
+						row.appendChild(a);
+						if (pair) {
+							var b = document.createElement('input'); b.type = 'text'; b.value = it.second; b.placeholder = p2;
+							b.addEventListener('input', function () { it.second = b.value.trim(); });
+							row.appendChild(b);
+						}
+						row.appendChild(delBtn(function () { rows.splice(idx, 1); renderList(container, rows, p1, p2); }));
 						container.appendChild(row);
 					});
 				}
 
 				var state = { domains: [], proxyIps: [], entries: [], proxies: [] };
 
-				function isUuid(s) {
-					if (s.length !== 36) return false;
-					var hex = '0123456789abcdefABCDEF';
-					for (var i = 0; i < 36; i++) {
-						var c = s.charAt(i);
-						if (i === 8 || i === 13 || i === 18 || i === 23) { if (c !== '-') return false; }
-						else if (hex.indexOf(c) === -1) return false;
-					}
-					return true;
+				function isUuid(s) { return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s); }
+				// 配置数组为空时用默认值；pill 的 on 样式一律跟着内部 input.checked 走
+				function pick(a, def) { return (Array.isArray(a) && a.length) ? a : def; }
+				function checkPills(sel, vals) {
+					document.querySelectorAll(sel).forEach(function (p) {
+						var cb = p.querySelector('input');
+						cb.checked = vals.indexOf(cb.value) !== -1;
+						p.classList.toggle('on', cb.checked);
+					});
 				}
 
 				var originalUuid = '';
@@ -4155,7 +3939,6 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 						originalPassword = cfg.password || '';
 						document.getElementById('uuid').value = cfg.uuid || '';
 						document.getElementById('panelPassword').value = cfg.password || '';
-						document.getElementById('bestIpApi').value = cfg.bestIpApi || 'https://ipdb.api.030101.xyz/?type=bestcf';
 						document.getElementById('subConvertBase').value = cfg.subConvertBase || '${DEFAULT_SUBCONVERTER_BASE}';
 						var subCfg = cfg.subConfig || '';
 						var subSel = document.getElementById('subConfig');
@@ -4179,33 +3962,13 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 						var echCfg = (cfg.echConfig && typeof cfg.echConfig === 'object') ? cfg.echConfig : {};
 						document.getElementById('echSni').value = echCfg.sni || '';
 						document.getElementById('echDns').value = echCfg.dns || '';
-						document.getElementById('autoUpdateBestIp').checked = !!cfg.autoUpdateBestIp;
 						document.getElementById('globalProxy').checked = !!cfg.globalProxy;
-						document.getElementById('proxyApi').value = cfg.proxyApi || '${DEFAULT_PROXY_API}';
-						document.getElementById('autoUpdateProxies').checked = !!cfg.autoUpdateProxies;
 						var selectedProtos = (Array.isArray(cfg.proxyProtocols) && cfg.proxyProtocols.length) ? cfg.proxyProtocols : ['socks5', 'http', 'https', 'sstp'];
 						document.querySelectorAll('.proxy-protocol').forEach(function (cb) { cb.checked = selectedProtos.indexOf(cb.value) >= 0; });
 
-						var protos = (Array.isArray(cfg.protocols) && cfg.protocols.length) ? cfg.protocols : ['vless', 'trojan'];
-						document.querySelectorAll('.proto-pill[data-proto]').forEach(function (p) {
-							var cb = p.querySelector('input');
-							cb.checked = protos.indexOf(cb.value) !== -1;
-							p.classList.toggle('on', cb.checked);
-						});
-
-						var trans = (Array.isArray(cfg.transports) && cfg.transports.length) ? cfg.transports : ['ws'];
-						document.querySelectorAll('.trans-pill').forEach(function (p) {
-							var cb = p.querySelector('input');
-							cb.checked = trans.indexOf(cb.value) !== -1;
-							p.classList.toggle('on', cb.checked);
-						});
-
-						var gm = cfg.grpcMode === 'multi' ? 'multi' : 'gun';
-						document.querySelectorAll('.grpc-mode-pill').forEach(function (p) {
-							var cb = p.querySelector('input');
-							cb.checked = (cb.value === gm);
-							p.classList.toggle('on', cb.checked);
-						});
+						checkPills('.proto-pill[data-proto]', pick(cfg.protocols, ['vless', 'trojan']));
+						checkPills('.trans-pill', pick(cfg.transports, ['ws']));
+						checkPills('.grpc-mode-pill', [cfg.grpcMode === 'multi' ? 'multi' : 'gun']);
 						document.getElementById('grpcUA').value = cfg.grpcUA || '';
 						syncGrpcFields();
 
@@ -4214,10 +3977,10 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 						state.entries = (cfg.entries || []).map(function (x) { return String(x || ''); });
 						state.proxies = (cfg.proxies || []).map(function (x) { return { first: (x.proxy || ''), second: (x.remark || '') }; });
 
-						renderPairList(document.getElementById('domains'), state.domains, '格式 host[:端口]，IP 或域名', '输入备注');
-						renderStrList(document.getElementById('proxyIps'), state.proxyIps, '格式 host[:端口]，IP 或域名');
-						renderStrList(document.getElementById('entries'), state.entries, '格式 host[:端口]，IP 或域名');
-						renderPairList(document.getElementById('proxies'), state.proxies, '格式 [协议://]user:pass@host:port', '输入备注');
+						renderList(document.getElementById('domains'), state.domains, 'host[:端口]，或 http(s):// 订阅地址', '输入备注');
+						renderList(document.getElementById('proxyIps'), state.proxyIps, '格式 host[:端口]，IP 或域名');
+						renderList(document.getElementById('entries'), state.entries, '格式 host[:端口]，IP 或域名');
+						renderList(document.getElementById('proxies'), state.proxies, '[协议://]user:pass@host:port，或 http(s):// 订阅地址', '输入备注');
 						// 列表填充后内容变高，重新同步已展开块的高度
 						setTimeout(syncHeights, 0);
 
@@ -4243,6 +4006,7 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 					var protocols = [];
 					document.querySelectorAll('.proto-pill[data-proto] input').forEach(function (cb) { if (cb.checked) protocols.push(cb.value); });
 					if (!protocols.length) { showMessage('请至少选择一个协议类型', 'error'); return; }
+					if (!document.querySelector('.proxy-protocol:checked')) { showMessage('订阅源协议类型至少选一个', 'error'); return; }
 					if (!document.querySelector('.trans-pill input:checked')) { showMessage('请至少选择一个传输类型', 'error'); return; }
 					var body = {
 						uuid: uuid,
@@ -4252,12 +4016,8 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 						entries: state.entries.filter(Boolean),
 						proxies: state.proxies.filter(function (x) { return x.first; }).map(function (x) { return { proxy: x.first, remark: x.second }; }),
 						globalProxy: document.getElementById('globalProxy').checked,
-						bestIpApi: document.getElementById('bestIpApi').value.trim() || 'https://ipdb.api.030101.xyz/?type=bestcf',
 						subConvertBase: subConvertBase,
 						subConfig: subConfig,
-						autoUpdateBestIp: document.getElementById('autoUpdateBestIp').checked,
-						proxyApi: document.getElementById('proxyApi').value.trim(),
-						autoUpdateProxies: document.getElementById('autoUpdateProxies').checked,
 						proxyProtocols: Array.from(document.querySelectorAll('.proxy-protocol:checked')).map(function (cb) { return cb.value; }),
 						protocols: protocols,
 						transports: Array.from(document.querySelectorAll('.trans-pill input:checked')).map(function (cb) { return cb.value; }),
@@ -4290,39 +4050,33 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 					} else { showMessage((result.error || '配置保存失败'), 'error'); }
 				}
 
-				function bindAdd(btnId, inputId, remarkId, kind) {
-					var btn = document.getElementById(btnId); if (!btn) return;
+				// 四个列表共用一套「读取 → 追加 → 重渲染 → 清空」，pair 表示带备注两列
+				var LIST_FORMS = {
+					addDomain: { box: 'domains', key: 'domains', pair: 1, p1: 'host[:端口]，或 http(s):// 订阅地址', p2: '输入备注' },
+					addProxyIp: { box: 'proxyIps', key: 'proxyIps', p1: '格式 host[:端口]，IP 或域名' },
+					addEntry: { box: 'entries', key: 'entries', p1: '格式 host[:端口]，IP 或域名' },
+					addProxy: { box: 'proxies', key: 'proxies', pair: 1, p1: '[协议://]user:pass@host:port，或 http(s):// 订阅地址', p2: '输入备注' }
+				};
+				function bindAdd(btnId, inputId, remarkId) {
+					var f = LIST_FORMS[btnId], btn = document.getElementById(btnId);
+					if (!f || !btn) return;
 					btn.addEventListener('click', function () {
-						var v = document.getElementById(inputId).value.trim();
-						if (kind === 'pair') {
-							var r = document.getElementById(remarkId).value.trim();
-							if (!v) return;
-							state.domains.push({ first: v, second: r });
-							renderPairList(document.getElementById('domains'), state.domains, '格式 host[:端口]，IP 或域名', '输入备注');
-						} else if (kind === 'proxy') {
-							var r2 = document.getElementById(remarkId).value.trim();
-							if (!v) return;
-							state.proxies.push({ first: v, second: r2 });
-							renderPairList(document.getElementById('proxies'), state.proxies, '格式 [协议://]user:pass@host:port', '输入备注');
-						} else if (kind === 'proxyIp') {
-							if (!v) return;
-							state.proxyIps.push(v);
-							renderStrList(document.getElementById('proxyIps'), state.proxyIps, '格式 host[:端口]，IP 或域名');
-						} else if (kind === 'entry') {
-							if (!v) return;
-							state.entries.push(v);
-							renderStrList(document.getElementById('entries'), state.entries, '格式 host[:端口]，IP 或域名');
-						}
-						document.getElementById(inputId).value = '';
-						document.getElementById(remarkId).value = '';
+						var box = document.getElementById(inputId);
+						var v = box.value.trim();
+						if (!v) return;
+						var remark = document.getElementById(remarkId);
+						state[f.key].push(f.pair ? { first: v, second: remark.value.trim() } : v);
+						renderList(document.getElementById(f.box), state[f.key], f.p1, f.p2);
+						box.value = '';
+						if (remark !== box) remark.value = '';
 					});
 				}
 
 				document.addEventListener('DOMContentLoaded', function () {
-					bindAdd('addDomain', 'domainNew', 'domainRemarkNew', 'pair');
-					bindAdd('addProxyIp', 'proxyIpNew', 'proxyIpNew', 'proxyIp');
-					bindAdd('addEntry', 'entryNew', 'entryNew', 'entry');
-					bindAdd('addProxy', 'proxyNew', 'proxyRemarkNew', 'proxy');
+					bindAdd('addDomain', 'domainNew', 'domainRemarkNew');
+					bindAdd('addProxyIp', 'proxyIpNew', 'proxyIpNew');
+					bindAdd('addEntry', 'entryNew', 'entryNew');
+					bindAdd('addProxy', 'proxyNew', 'proxyRemarkNew');
 
 					document.getElementById('reloadBtn').addEventListener('click', loadConfig);
 
@@ -4345,55 +4099,24 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 							setTimeout(function () { s.style.display = 'none'; s.classList.remove('panel-out'); syncHeights(); }, 180);
 						}
 					}
-					document.getElementById('toggleBestIpSettings').addEventListener('click', function () { togglePanel('bestIpSettings'); });
 					document.getElementById('toggleEchSettings').addEventListener('click', function () { togglePanel('echSettings'); });
-					document.getElementById('toggleProxyApiSettings').addEventListener('click', function () { togglePanel('proxyApiSettings'); });
 					document.getElementById('subConfig').addEventListener('change', function () {
 						var custom = document.getElementById('subConfigCustom');
 						custom.style.display = this.value === 'custom' ? 'block' : 'none';
 						if (this.value !== 'custom') custom.value = '';
 					});
-
-					document.getElementById('fetchBestIp').addEventListener('click', async function () {
-						var btn = this;
-						var old = btn.textContent;
-						btn.textContent = '获取中...'; btn.disabled = true;
-						try {
-							var res = await fetch('/api/fetch-best-ip', {
-								method: 'POST', headers: { 'Content-Type': 'application/json' },
-								body: JSON.stringify({ apiUrl: document.getElementById('bestIpApi').value.trim(), domains: state.domains.filter(function (x) { return x.first; }).map(function (x) { return { ip: x.first, remark: x.second }; }) })
-							});
-							var result = await res.json();
-							if (result.success && result.domains) {
-								state.domains = result.domains.map(function (d) { return { first: d.ip || '', second: d.remark || '' }; });
-								renderPairList(document.getElementById('domains'), state.domains, '格式 host[:端口]，IP 或域名', '输入备注');
-								showMessage('成功更新 ' + result.added + ' 个优选IP/域名', 'success');
-							} else { showMessage(result.error || '未获取到优选IP/域名', 'error'); }
-						} catch (e) { showMessage('获取优选IP/域名失败: ' + e.message, 'error'); }
-						finally { btn.textContent = old; btn.disabled = false; }
-					});
-
-					document.getElementById('fetchProxies').addEventListener('click', async function () {
-						var btn = this;
-						var old = btn.textContent;
-						btn.textContent = '获取中...'; btn.disabled = true;
-						try {
-							var res = await fetch('/api/fetch-proxies', {
-								method: 'POST', headers: { 'Content-Type': 'application/json' },
-								body: JSON.stringify({ apiUrl: document.getElementById('proxyApi').value.trim(), protocols: Array.from(document.querySelectorAll('.proxy-protocol:checked')).map(function (cb) { return cb.value; }), proxies: state.proxies.filter(function (x) { return x.first; }).map(function (x) { return { proxy: x.first, remark: x.second }; }) })
-							});
-							var result = await res.json();
-							if (result.success && result.proxies) {
-								state.proxies = result.proxies.map(function (p) { return { first: p.proxy || '', second: p.remark || '' }; });
-								renderPairList(document.getElementById('proxies'), state.proxies, '格式 [协议://]user:pass@host:port', '输入备注');
-								showMessage('成功更新 ' + result.added + ' 个其它代理', 'success');
-							} else { showMessage((result.error || '未获取到其它代理'), 'error'); }
-						} catch (e) { showMessage('获取其它代理失败: ' + e.message, 'error'); }
-						finally { btn.textContent = old; btn.disabled = false; }
-					});
 				});
 
 				document.getElementById('configForm').addEventListener('submit', function (e) { e.preventDefault(); saveConfigForm(); });
+
+				// 订阅源协议类型：全不选会被当成全选，所以最后一个不允许取消
+				document.querySelectorAll('.proxy-protocol').forEach(function (cb) {
+					cb.addEventListener('change', function () {
+						if (document.querySelector('.proxy-protocol:checked')) return;
+						cb.checked = true;
+						showToast('订阅源协议类型至少保留一个', 'error');
+					});
+				});
 
 				loadConfig();
 			})();
@@ -4409,89 +4132,156 @@ input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px rgba(3
 };
 
 const AUTO_FETCH_TIMEOUT_MS = 5000;
-const ACCEPT_HTML = "text/html,application/xhtml+xml,application/xml;";
-const ACCEPT_TEXT = "text/plain,text/html,application/xhtml+xml,application/xml;";
+const ACCEPT_HTML = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+const ACCEPT_TEXT = "text/plain,text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 
-async function fetchTextWithTimeout(url, accept, ms) {
+// 源站基本都挂在 Cloudflare 上，浏览器 UA + 指纹头会触发托管质询，Workers 的 fetch 遇到质询直接抛异常；
+// 用项目自己的 UA 走普通请求，反而稳。
+const SOURCE_UA = "ZQ/VTPanel";
+
+// 拉一个源。非 2xx 时把状态和响应体前 300 字符带出去，日志里能看出是 403、404 还是超时
+async function fetchTextWithTimeout(url, accept) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), ms);
+    const timer = setTimeout(() => controller.abort(), AUTO_FETCH_TIMEOUT_MS);
     try {
+        // 只发这两个头：模拟浏览器 UA 会让 Cloudflare 上的源站触发托管质询，Workers 的 fetch 直接抛异常
         const res = await fetch(url, {
-            method: 'get',
-            headers: { "Accept": accept, "User-Agent": "ZQ/VTPanel" },
+            headers: { "Accept": accept, "User-Agent": SOURCE_UA },
             signal: controller.signal,
+            redirect: "follow",
         });
-        if (!res.ok) throw new Error(`API request failed: ${res.status}`);
+        if (!res.ok) {
+            let body = "";
+            try { body = String(await res.text()).slice(0, 300); } catch {}
+            const err = new Error(`HTTP ${res.status}`);
+            err.status = res.status;
+            err.body = body;
+            throw err;
+        }
         return await res.text();
     } finally {
         clearTimeout(timer);
     }
 }
 
-// 备注以「优选」开头的是上一次拉取的批次，本次整批替换；不带该字样的视为手动填写，保留
-const isPreferredItem = (item) => (item.remark || "").startsWith("优选");
-
-// 手动条目原样保留，自动拉取的整批替换
-function mergePreferred(current, fresh, keyOf, makeItem) {
-    const manual = current.filter((it) => !isPreferredItem(it));
-    const existing = new Set(manual.map(keyOf));
-    const auto = [];
-    for (const it of fresh) {
-        const key = keyOf(it);
-        if (!key || existing.has(key)) continue;
-        existing.add(key);
-        auto.push(makeItem(it));
-    }
-    return [...manual, ...auto];
+// 拆成「API 源」与「普通条目」两组，API 条目本身不参与建节点
+function splitApiItems(items, key, proxyList) {
+    const apis = [], rest = [];
+    for (const it of items) (isApiUrl(it[key], proxyList) ? apis : rest).push(it);
+    return { apis, rest };
 }
 
-const mergeBestIps = (domains, ips) =>
-    mergePreferred(normalizeDomains(domains), ips, (d) => bestKey(d.ip), (i) => ({ ip: i.ip, remark: isIpHost(i.ip) ? "优选IP" : "优选域名" }));
-
-const mergeProxies = (proxies, fresh) =>
-    mergePreferred(normalizeProxies(proxies), fresh, (p) => p.proxy, (p) => ({ proxy: p.proxy, remark: "优选" + p.remark }));
-
-// 未勾选或没填地址时返回 null，不发请求；拉取失败返回空数组，不拖累另一个源
-const pullList = (enabled, url, accept, parse) =>
-    enabled && url
-        ? fetchTextWithTimeout(url, accept, AUTO_FETCH_TIMEOUT_MS)
-            .then(parse)
-            .catch((e) => { console.error("Auto update failed:", url, e); return []; })
-        : null;
-
-// 拉取优选IP与其它代理并回写配置，返回合并后的配置；没有新内容返回 null
-async function runAutoUpdate(env, cfg) {
-    // 两个源并发拉，各自 5 秒超时，最坏也是 5 秒
-    const [ips, fresh] = await Promise.all([
-        pullList(cfg.autoUpdateBestIp, cfg.bestIpApi, ACCEPT_HTML, parseBestIpList),
-        pullList(cfg.autoUpdateProxies, cfg.proxyApi, ACCEPT_TEXT, (text) => parseProxyApiList(text, cfg.proxyProtocols)),
-    ]);
-
-    const domains = ips && ips.length ? mergeBestIps(cfg.domains, ips) : null;
-    const proxies = fresh && fresh.length ? mergeProxies(cfg.proxies, fresh) : null;
-    if (!domains && !proxies) return null;
-
-    const merged = configForStore(cfg, {
-        domains: domains || cfg.domains,
-        proxies: proxies || cfg.proxies,
-    });
-    // 内容没有变化就不写 KV，省掉一次无谓的写
-    const changed =
-        JSON.stringify(merged.domains) !== JSON.stringify(normalizeDomains(cfg.domains)) ||
-        JSON.stringify(merged.proxies) !== JSON.stringify(normalizeProxies(cfg.proxies));
-    if (changed && env.JKPanel) {
-        await env.JKPanel.put("user_config", JSON.stringify(merged));
-        cfgCache = null;
-    }
-    return merged;
+// 多个 API 并发拉，单条 5 秒超时，一条失败不影响其它。
+// sources 每项 {url, remark}；填了备注的源，拉回来的节点全部用该备注
+async function pullEach(sources, accept, parse) {
+    if (!sources.length) return [];
+    const groups = await Promise.all(sources.slice(0, 10).map((s) =>
+        fetchTextWithTimeout(s.url, accept)
+            .then((text) => {
+                const items = parse(text) || [];
+                // 拉到了但解析不出条目时把现场打出来，方便在 Workers 日志里定位
+                if (!items.length) console.error("API source empty:", s.url, "bytes=", String(text).length, "head=", String(text).slice(0, 100).replace(/\s+/g, " "));
+                return { url: s.url, remark: s.remark, items };
+            })
+            .catch((e) => {
+                console.error("API source failed:", s.url, (e && e.name) || "Error", (e && e.message) || "", "| body:", (e && e.body) || "");
+                return { url: s.url, remark: s.remark, items: [] };
+            })));
+    const out = [];
+    for (const g of groups) for (const it of g.items) out.push({ item: it, name: g.remark || "", from: g.url });
+    return out;
 }
 
-// 订阅请求触发。返回合并后的配置供本次响应用，未更新则返回 null
-async function maybeAutoUpdate(env, cfg) {
+// 手动条目在前，API 拉到的按 key 去重后追加
+function withSources(base, extra, keyOfBase, keyOfExtra, makeItem) {
+    const out = base.slice();
+    const seen = new Set(out.map(keyOfBase));
+    for (const x of extra) {
+        const k = keyOfExtra(x);
+        if (!k || seen.has(k)) continue;
+        seen.add(k);
+        out.push(makeItem(x));
+    }
+    return out;
+}
+
+// 内存缓存 5 分钟。上游被反复请求会直接 403（限流/防护），拉太勤反而拿不到东西
+const SOURCE_CACHE_TTL_MS = 300000;
+// 跨实例、跨冷启动的兜底缓存，独立 KV key，不碰用户配置、不写回列表
+const SOURCE_KV_KEY = "auto_source_cache";
+const SOURCE_KV_TTL_S = 86400;
+let sourceCache = { key: "", at: 0, ips: null, proxies: null };
+
+async function readSourceKv(env, key) {
     if (!env || !env.JKPanel) return null;
     try {
+        const obj = JSON.parse(await env.JKPanel.get(SOURCE_KV_KEY));
+        if (!obj || obj.key !== key) return null;
+        return {
+            ips: Array.isArray(obj.ips) ? obj.ips : [],
+            proxies: Array.isArray(obj.proxies) ? obj.proxies : [],
+        };
+    } catch { return null; }
+}
+
+async function writeSourceKv(env, key, ips, proxies) {
+    if (!env || !env.JKPanel) return;
+    try {
+        await env.JKPanel.put(SOURCE_KV_KEY, JSON.stringify({ key, at: Date.now(), ips, proxies }), { expirationTtl: SOURCE_KV_TTL_S });
+    } catch (e) {
+        console.error("source cache write failed:", (e && e.message) || "");
+    }
+}
+
+// 拉取列表里的 API 源并与手动条目合并。只作用于本次响应，不写回用户列表
+async function runAutoUpdate(env, cfg) {
+    const { apis: domainApis, rest: plainDomains } = splitApiItems(normalizeDomains(cfg.domains), "ip", false);
+    const { apis: proxyApis, rest: plainProxies } = splitApiItems(normalizeProxies(cfg.proxies), "proxy", true);
+    if (!domainApis.length && !proxyApis.length) return null;
+
+    const key = JSON.stringify([domainApis.map((a) => [a.ip, a.remark]), proxyApis.map((a) => [a.proxy, a.remark]), cfg.proxyProtocols || []]);
+    const hit = sourceCache.key === key && Date.now() - sourceCache.at < SOURCE_CACHE_TTL_MS;
+    let ips = hit ? sourceCache.ips : [];
+    let fresh = hit ? sourceCache.proxies : [];
+
+    if (!hit) {
+        // 两组源并发拉，各自 5 秒超时；一组挂了不影响另一组
+        [ips, fresh] = await Promise.all([
+            pullEach(domainApis.map((a) => ({ url: a.ip, remark: a.remark })), ACCEPT_HTML, parseBestIpList),
+            pullEach(proxyApis.map((a) => ({ url: a.proxy, remark: a.remark })), ACCEPT_TEXT, (text) => parseProxyApiList(text, cfg.proxyProtocols)),
+        ]);
+        // 这次没拉到的那一组，用 KV 里上次成功的结果补上，避免一半失败就把另一半也冲掉
+        const kv = await readSourceKv(env, key);
+        let filled = false;
+        if (kv) {
+            if (!ips.length && kv.ips.length) { ips = kv.ips; filled = true; }
+            if (!fresh.length && kv.proxies.length) { fresh = kv.proxies; filled = true; }
+        }
+        if (ips.length || fresh.length) {
+            sourceCache = { key, at: Date.now(), ips, proxies: fresh };
+            await writeSourceKv(env, key, ips, fresh);
+            if (filled) console.log("source cache hit (KV)");
+        }
+    }
+
+    // 裸 http(s)://host 的源一条都没解析出来（多半它本来就是个 http(s) 代理）：
+    // 按默认端口当代理用，避免这条被静默吃掉。老缓存没 from 字段时不猜，交给下一轮。
+    const usedBy = new Set(fresh.map((x) => x.from));
+    if (fresh.every((x) => x.from))
+        for (const a of proxyApis)
+            if (isBareHttpSource(a.proxy) && !usedBy.has(a.proxy))
+                plainProxies.push({ proxy: a.proxy, remark: a.remark });
+    return {
+        ...cfg,
+        domains: withSources(plainDomains, ips, (d) => bestKey(d.ip), (x) => bestKey(x.item.ip), (x) => ({ ip: x.item.ip, remark: x.name || x.item.remark || "" })),
+        proxies: withSources(plainProxies, fresh, (p) => p.proxy, (x) => x.item.proxy, (x) => ({ proxy: x.item.proxy, remark: x.name || x.item.remark || "" })),
+    };
+}
+
+// 订阅请求触发：列表里有 API 条目就去拉，没有直接跳过
+async function maybeAutoUpdate(env, cfg) {
+    try {
         cfg = cfg || (await getUserConfig(env));
-        if (!cfg.autoUpdateBestIp && !cfg.autoUpdateProxies) return null;
         return await runAutoUpdate(env, cfg);
     } catch (e) {
         console.error("Error in auto update:", e);

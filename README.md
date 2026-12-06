@@ -1,19 +1,21 @@
 # ZQ-JKPanel
 
+单文件 Cloudflare Workers 应用，一个 Worker 同时承担 VLESS / Trojan 节点隧道、订阅分发与 Web 管理面板。
+
 ![界面](src/界面.png)
 
-一个跑在 Cloudflare Workers 上的 VLESS / Trojan 节点面板，一份 `_worker.js` 同时是节点隧道、订阅分发器和 Web 管理后台。
+## 能力
 
-## 功能
-
-- 面板三大块：订阅链接 / 基础配置 / 节点配置，毛玻璃动效界面，移动端自适应
-- 优选IP/域名、ProxyIP、入口地址、其它代理都支持多条，自由组合出节点
-- 其它代理支持 socks5 / http / https / sstp / turn
-- 全局开关：只走代理，或直连失败回退
-- VLESS / Trojan 独立或同时出订阅，自动识别 Clash / Sing-Box / Surge 并调用 subconverter 转换
-- 传输类型 WebSocket / XHTTP / gRPC，可多选，同时出多套节点
-- ECH 加密、优选IP 与其它代理自动拉取
-- 密码登录鉴权，路径与参数伪装混淆
+| 项目 | 说明 |
+|---|---|
+| 节点协议 | VLESS、Trojan，可单独输出或同时输出 |
+| 传输层 | WebSocket、XHTTP、gRPC，可多选并存 |
+| 入站组合 | 优选IP/域名 × ProxyIP 决定直连与回退；入口地址 × 其它代理决定代理侧节点 |
+| 上游代理 | socks5 / http / https / sstp / turn，支持多条 |
+| 订阅格式 | 按 UA 识别 Clash、Sing-Box、Surge、Loon、Quantumult X，非原生格式交由 subconverter 转换 |
+| 加密 | ECH，可自定义 SNI 与 DoH 解析地址 |
+| 动态上游 | 列表内 `http(s)://` 条目按订阅源处理，结果即时并入本次响应，不写入存储 |
+| 鉴权 | 密码登录，`panel_auth` 签名 Cookie，路径与参数混淆 |
 
 ## 部署步骤
 
@@ -37,43 +39,29 @@
 9. 绑定自定义域名（注意：不能使用 workers 默认域名）
 10. 访问该域名，面板与节点由同一个 Worker 提供
 
-## 使用
-
-首次访问输入默认密码 `admin` 登录，登录后立即修改密码。
-
-### 订阅链接
-
-复制订阅链接 / 导出节点 / 扫码，导入客户端即可。
+## 配置参考
 
 ### 基础配置
 
-| 配置 | 说明 |
+| 配置项 | 说明 |
 |---|---|
-| 密码 | 面板登录凭据，默认 `admin`，登录后修改 |
-| UUID | 节点凭据，也是订阅链接凭据 |
-| 协议类型 | VLESS / Trojan，至少选一个 |
-| 传输类型 | WebSocket / XHTTP / gRPC，至少选一个，可多选。节点名格式为 `协议-传输 备注`，协议 `V`（VLESS）/ `T`（Trojan），传输 `W` / `X` / `G`，如 `V-G 香港`。XHTTP 需客户端支持（mihomo 1.19.22 起、Xray 系新版）；gRPC 需部署在 Workers，并在 Cloudflare 面板开启 gRPC（网络 > gRPC）。Sing-Box 的订阅不出 XHTTP，Surge / Loon / Quantumult X 的订阅只出 WebSocket |
-| gRPC 模式 | `gun` 单流（默认）或 `multi` 多连接复用一条 HTTP/2。`mode` 参数仅 Xray 系客户端读取，mihomo 侧固定单流 |
-| gRPC UA | 覆盖 gRPC 客户端的 User-Agent，可点「获取当前 UA」填入浏览器 UA；留空用客户端自带。Clash 订阅写入 `grpc-opts.grpc-user-agent`，其余格式不含此项 |
-| 订阅转换服务 | subconverter 服务根地址（ZQ-SubApi 即这一层），留空用内置默认；可用环境变量 `SUBCONVERTER_BASE` 指定 |
-| 订阅转换配置文件 | ACL4SSR 规则预设或自填 `.ini` 地址，仅对 Clash 订阅生效；选「不使用」则用服务端默认规则 |
-| ECH | 加密 SNI 绕过 DNS 污染；「高级」里可改 SNI 与 DoH 地址 |
+| 密码 | 面板登录凭据，默认 `admin`，部署后应立即修改 |
+| UUID | 节点凭据，同时作为订阅地址的鉴权参数。首次部署自动随机生成，可在面板重新生成 |
+| 协议类型 | VLESS / Trojan，至少选择一项 |
+| 传输类型 | WebSocket / XHTTP / gRPC，至少选择一项，可多选。节点名格式 `协议-传输 备注`，协议取 `V` 或 `T`，传输取 `W` / `X` / `G`，例如 `V-G 香港`。XHTTP 要求 mihomo 1.19.22 以上或新版 Xray；gRPC 要求 Worker 部署在 Cloudflare 并开启 gRPC（网络 → gRPC）。Sing-Box 订阅不含 XHTTP，Surge / Loon / Quantumult X 订阅仅含 WebSocket |
+| gRPC 模式 | `gun` 单流（默认），`multi` 多连接复用一条 HTTP/2。`mode` 参数仅 Xray 系客户端读取，mihomo 侧固定单流 |
+| gRPC UA | 覆盖 gRPC 客户端 User-Agent，可通过「获取当前 UA」填入本机浏览器标识。Clash 订阅写入 `grpc-opts.grpc-user-agent`，其余格式不含此项 |
+| 订阅转换服务 | subconverter 服务根地址（ZQ-SubApi 即该层），留空使用内置默认；可用环境变量 `SUBCONVERTER_BASE` 指定 |
+| 订阅转换配置 | ACL4SSR 规则预设，或自填 `.ini` 地址，仅对 Clash 订阅生效；选择「不使用」时采用服务端默认规则 |
+| ECH | 加密 SNI 以绕过 DNS 污染，「高级」中可修改 SNI 与 DoH 地址 |
 
 ### 节点配置
 
-**优选IP/域名 与 ProxyIP**
-
-- 优选IP/域名：客户端入口，支持 IP 与域名，均可带端口（如 `162.159.198.1:8443`、`store.ubi.com:443`），也可写 `[IPv6]:端口`，可加备注。点「获取优选IP/域名」从拉取源批量拉取，拉取源每行 `host[:端口][#备注]`，拉入的备注按类型写为「优选IP」或「优选域名」；面板上的结果点「保存配置」后生效。勾选「自动获取优选IP/域名」后，客户端每次拉取订阅时自动更新一次，只替换备注以「优选」开头的条目，手动填写的保留
-- 列表超过约 7 条时在列表内部滚动，不撑长页面
-- ProxyIP：中转地址，可多条，与上面的优选IP 自由组合。填了 ProxyIP 后，每条「优选IP × ProxyIP」生成一个直连失败回退 ProxyIP 的节点；未填则只出直连节点
-
-**入口地址 与 其它代理**
-
-- 入口地址：客户端入口，可填优选IP或域名，均可带端口，留空用本项目域名；入口地址 × 其它代理，各出一组节点
-- 其它代理：可多条，备注即节点名，支持 socks5 / http / https / sstp / turn；格式 `[协议://]user:pass@host:port`，不写前缀按 socks5
-- 其它代理自动拉取：点「自动拉取」填 API 地址（订阅源），勾选要拉取的协议类型（socks5/http/https/sstp），点「获取其它代理」从订阅源拉取，拉入的备注写为「优选」加原备注，替换备注以「优选」开头的旧条目，手动填写的保留，面板上的结果点「保存配置」后生效；勾选「自动获取其它代理」后，客户端每次拉取订阅时自动更新一次
-- 全局：开 = 只走其它代理；关 = 优先直连、失败回退其它代理
-
-## 贡献
-
-欢迎提交 Issue 和 Pull Request。
+| 列表 | 说明 |
+|---|---|
+| 优选IP/域名 | 客户端入口，填 IP 或域名，可带端口：`162.159.198.1:8443`、`store.ubi.com:443`、`[IPv6]:端口`，可加备注 |
+| ProxyIP | 中转地址，支持多条。每条「优选IP × ProxyIP」生成一个直连失败后回退 ProxyIP 的节点；留空则仅生成直连节点 |
+| 入口地址 | 客户端入口，填 IP 或域名，可带端口，留空使用本项目域名。每组「入口地址 × 其它代理」生成一组节点 |
+| 其它代理 | 上游代理，支持多条，备注即节点名。格式 `[协议://]user:pass@host:port`，省略协议按 socks5 |
+| 全局开关 | 开启时仅走其它代理；关闭时优先直连，失败后回退其它代理 |
+| 订阅源协议 | 勾选 socks5 / http / https / sstp / turn，决定其它代理类订阅源采纳哪些协议类型，至少保留一项 |

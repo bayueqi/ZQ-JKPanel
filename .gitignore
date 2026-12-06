@@ -1,0 +1,10 @@
+# 改动前备份
+*.bak-*
+
+# 本地调试残留
+ck*.txt
+cookie.txt
+s[0-9]*.txt
+s[0-9]*.dec
+p[0-9]*.html
+*.log
