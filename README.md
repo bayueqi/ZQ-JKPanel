@@ -17,7 +17,37 @@
 | 动态上游 | 列表内 `http(s)://` 条目按订阅源处理，结果即时并入本次响应，不写入存储 |
 | 鉴权 | 密码登录，`panel_auth` 签名 Cookie，路径与参数混淆 |
 
-## 部署步骤
+## 部署
+
+### 方式一：一键部署（Windows）
+
+`tools/JKPanel` 是配套的一键部署工具，由 GitHub Actions 在 `windows-latest` 上打包成单个 exe，运行机器不需要 Node、Python 或 wrangler。
+
+1. 打开 [Releases](../../releases) 下载最新版本的 `JKPanel.exe`；也可以从 Actions 里 `JKPanel-windows-x64` artifact 取
+2. 把 exe 放进一个独立目录，双击运行。程序在 `127.0.0.1:8790` 启动本地服务，并自动打开页面
+3. 点「登录 Cloudflare」。工具会拉起一个新的浏览器窗口（复用系统 Edge 或 Chrome，配置隔离在工具目录内），登录、验证码、二次验证都在该窗口里手动完成，密码不经过工具
+4. 回到工具页面，在转盘上点「部署」，依次选择账号、域名、部署方式
+5. 点「开始部署」，过程与日志在「日志」扇区，结束后给出可访问地址
+
+两种方式的区别：
+
+| 方式 | 域名 | 说明 |
+|---|---|---|
+| Workers | 必须绑定自定义域名 | Worker 的 `workers.dev` 默认域名不能用于节点 |
+| Pages | 可用 `<项目名>.pages.dev` | 不绑域名也能直接访问，适合先跑通链路 |
+
+鉴权走面板自身的接口创建临时 API Token（仅 `Workers Scripts`、`Workers KV`、`Pages`、`Zone`、`DNS` 权限），用完立即撤销，不在磁盘上留长期凭据。
+
+工具行为：
+
+- 数据保存在 exe 同级的 `data/` 目录：浏览器登录态、`_worker.js` 缓存、部署记录。目录不可写时退回 `%LOCALAPPDATA%\JKPanel\data`
+- 「管理」只列 Worker 与 Pages 两类资源，识别依据是资源设置里存在名为 `JKPanel` 的 KV 绑定；本地部署记录与名称前缀只作兜底，资源改名后仍能识别
+- 支持改绑域名、改面板密码、删除资源，删除立即生效
+- 部署页底部的「检查更新」比对 `_worker.js` 的 sha256，与仓库主线一致时不重复下载
+
+> exe 未做代码签名，首次运行时可能被 SmartScreen 拦截，点「更多信息」→「仍要运行」即可。
+
+### 方式二：手动部署
 
 1. 登录 Cloudflare 控制台
 2. 左侧进入 **Workers 和 Pages**
@@ -65,3 +95,22 @@
 | 其它代理 | 上游代理，支持多条，备注即节点名。格式 `[协议://]user:pass@host:port`，省略协议按 socks5 |
 | 全局开关 | 开启时仅走其它代理；关闭时优先直连，失败后回退其它代理 |
 | 订阅源协议 | 勾选 socks5 / http / https / sstp / turn，决定其它代理类订阅源采纳哪些协议类型，至少保留一项 |
+
+## 构建
+
+推送到 `main` 或打 `v*` 标签时，`.github/workflows/build.yml` 自动执行：
+
+- 在 `windows-latest` 上安装 Python 3.12 与 PyInstaller
+- 单文件打包 `tools/JKPanel/jkpanel.py`，内嵌 `ui.html`，图标取 `tools/JKPanel/icon/JKPanel.ico`
+- 产物上传为 `JKPanel-windows-x64` artifact；标签构建额外发布到 Releases
+
+本地复现同样的产物：
+
+```bash
+cd tools/JKPanel
+pyinstaller --noconfirm --clean --onefile --windowed \
+  --name JKPanel --icon icon/JKPanel.ico \
+  --add-data "ui.html;." jkpanel.py
+```
+
+输出在 `tools/JKPanel/dist/JKPanel.exe`。程序只依赖 Python 标准库，无第三方运行时依赖。

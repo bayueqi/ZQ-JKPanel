@@ -8,3 +8,29 @@ s[0-9]*.txt
 s[0-9]*.dec
 p[0-9]*.html
 *.log
+
+# Python
+__pycache__/
+*.pyc
+*.spec
+
+# 一键部署工具：运行数据与本地构建产物
+tools/JKPanel/data/
+tools/JKPanel/build/
+tools/JKPanel/dist/
+tools/JKPanel/.venv/
+tools/JKPanel/.browser-profile/
+tools/JKPanel/.ui*.png
+tools/JKPanel/*.png
+tools/JKPanel/_*.py
+tools/JKPanel/启动.bat
+tools/JKPanel/打包.bat
+tools/JKPanel/launcher.py
+tools/JKPanel/server.js
+tools/JKPanel/icon/make_icon.py
+
+# 旧目录残留
+tools/oneclick/
+
+# 本地工作区数据
+.workbuddy/

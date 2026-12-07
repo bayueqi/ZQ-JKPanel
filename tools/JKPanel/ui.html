@@ -1,0 +1,1237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%232563eb%22%2F%3E%3Cstop%20offset%3D%22.55%22%20stop-color%3D%22%233b82f6%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%237c3aed%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22url(%23g)%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2241%22%20text-anchor%3D%22middle%22%20font-family%3D%22Segoe%20UI%2CArial%22%20font-size%3D%2225%22%20font-weight%3D%22800%22%20fill%3D%22%23fff%22%3EJK%3C%2Ftext%3E%3C%2Fsvg%3E" />
+<title>JKPanel</title>
+<style>
+  :root {
+    --paper: #f3efe4;
+    --paper-2: #e9e3d4;
+    --ink: #1c1b15;
+    --ink-2: #4c4739;
+    --ink-3: #8e8672;
+    --cinnabar: #a6402a;
+    --moss: #3d6058;
+    --amber: #8a6520;
+    --line: rgba(28, 27, 21, .16);
+    --line-soft: rgba(28, 27, 21, .07);
+    --serif: "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+    --kai: "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", serif;
+    --sans: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --ease: cubic-bezier(.22, .68, .16, 1);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; overflow: hidden; }
+
+  body {
+    font-family: var(--sans);
+    color: var(--ink);
+    background:
+      radial-gradient(120% 90% at 50% -10%, #faf7ee 0%, transparent 55%),
+      radial-gradient(90% 70% at 12% 100%, #efe9db 0%, transparent 60%),
+      var(--paper);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 背景三层：墨晕 SVG / 宣纸颗粒 / 涟漪 canvas */
+  #wash { position: fixed; inset: 0; width: 100%; height: 100%; opacity: .92; pointer-events: none; }
+
+  .grain {
+    position: fixed; inset: 0; pointer-events: none; opacity: .055; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  #ink { position: fixed; inset: 0; pointer-events: none; }
+
+  /* ------------------------------ 转盘 ------------------------------ */
+
+  .wheel {
+    position: fixed; left: 50%; top: 50%; width: 520px; height: 520px;
+    transform: translate(-50%, -50%);
+    transform-origin: 50% 50%;
+    transition: transform .62s var(--ease);
+    will-change: transform;
+    z-index: 4;
+  }
+
+  .disc {
+    position: absolute; inset: 0; border-radius: 50%;
+    background:
+      radial-gradient(circle at 38% 28%, rgba(255, 254, 249, .9), rgba(252, 248, 238, .52) 56%, rgba(250, 245, 234, .2) 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .9),
+      inset 0 -1px 0 rgba(255, 255, 255, .34),
+      0 30px 80px -46px rgba(28, 27, 21, .5);
+  }
+
+  .disc::after {
+    content: ""; position: absolute; inset: 14px; border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, .55);
+  }
+
+  .ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+  .sector { cursor: pointer; }
+  .sector path {
+    fill: transparent;
+    stroke: rgba(28, 27, 21, .13);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+    transition: fill .22s ease, stroke .22s ease;
+  }
+  .sector:hover path { fill: rgba(255, 255, 255, .38); }
+  .sector.on path { fill: rgba(166, 64, 42, .075); stroke: rgba(166, 64, 42, .3); }
+
+  .sector text {
+    font-family: var(--serif);
+    font-size: 25px;
+    letter-spacing: .16em;
+    fill: var(--ink-2);
+    text-anchor: middle;
+    transition: fill .22s ease, opacity .26s ease;
+    pointer-events: none;
+  }
+  .sector:hover text { fill: var(--ink); }
+  .sector.on text { fill: var(--cinnabar); }
+
+  .wheel.docked .sector text { opacity: 0; }
+  .wheel.docked .sector path { stroke: rgba(28, 27, 21, .26); }
+  .wheel.docked .sector.on path { fill: rgba(166, 64, 42, .16); stroke: rgba(166, 64, 42, .5); }
+  .wheel.docked .disc::after { opacity: 0; }
+
+  .hub { cursor: pointer; }
+  .hub .hit { fill: transparent; }
+  .hub .dot { fill: var(--cinnabar); transition: r .3s var(--ease), opacity .3s ease; }
+  .hub .mark { fill: none; stroke: rgba(28, 27, 21, .2); stroke-width: 1; vector-effect: non-scaling-stroke; transition: stroke .22s ease; }
+  .hub:hover .mark { stroke: rgba(28, 27, 21, .42); }
+  .wheel.docked .hub .dot { opacity: .85; }
+  .wheel.docked .hub .mark { stroke-opacity: .5; }
+
+  @keyframes breathe { 0%, 100% { fill-opacity: .14; } 50% { fill-opacity: .55; } }
+  .wheel.docked.busy .sector[data-view="log"] path { animation: breathe 2.4s ease-in-out infinite; }
+
+  /* ------------------------------ 内容区 ------------------------------ */
+
+  .panel {
+    position: fixed; top: 0; right: 0; bottom: 0; left: 232px;
+    padding: 46px 64px 0 44px;
+    overflow-y: auto; overflow-x: hidden;
+    opacity: 0;
+    transform: translate3d(46px, 0, 0);
+    pointer-events: none;
+    transition: opacity .36s var(--ease), transform .58s var(--ease);
+    will-change: transform, opacity;
+  }
+  .panel.on { opacity: 1; transform: translate3d(0, 0, 0); pointer-events: auto; }
+
+  .inner { max-width: 700px; padding-bottom: 60px; }
+
+  .pane { display: none; }
+  .pane.on { display: block; animation: paneIn .4s var(--ease) both; }
+  @keyframes paneIn { from { opacity: 0; transform: translate3d(0, 12px, 0); } }
+
+  .ph {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 20px;
+    padding-bottom: 14px; margin-bottom: 30px;
+    background: linear-gradient(90deg, rgba(28, 27, 21, .18), rgba(28, 27, 21, 0) 72%) bottom left / 100% 1px no-repeat;
+  }
+  .ph h2 {
+    font-family: var(--serif); font-size: 23px; font-weight: 400;
+    letter-spacing: .34em; color: var(--ink); padding-left: .34em;
+  }
+  .ph-r { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink-3); letter-spacing: .04em; }
+  .ph-r .sep { opacity: .5; }
+
+  .dot {
+    width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3);
+    display: inline-block; flex: none; transition: background .3s ease;
+  }
+  .dot.ok { background: var(--moss); }
+  .dot.warn { background: var(--amber); }
+  .dot.bad { background: var(--cinnabar); }
+
+  /* 账号行 */
+  .grp { display: grid; grid-template-columns: 1fr 1fr auto; gap: 26px; align-items: end; margin-bottom: 34px; }
+
+  label {
+    display: block; font-family: var(--sans); font-size: 12.5px;
+    color: #6d6656; letter-spacing: .14em; margin-bottom: 2px;
+  }
+
+  .fld { position: relative; }
+  .fld::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+    background: var(--cinnabar); transform: scaleX(0); transform-origin: left;
+    transition: transform .3s var(--ease);
+  }
+  .fld:focus-within::after { transform: scaleX(1); }
+
+  input, select {
+    width: 100%; border: 0; border-bottom: 1px solid var(--line);
+    background: transparent; padding: 8px 0 9px;
+    font-family: var(--sans); font-size: 14.5px; color: var(--ink);
+    outline: none; border-radius: 0;
+    transition: border-color .22s ease;
+  }
+  input::placeholder { color: rgba(142, 134, 114, .72); }
+  select { cursor: pointer; -webkit-appearance: none; appearance: none; }
+  select:disabled, input:disabled { color: var(--ink-3); cursor: default; }
+  select option { background: var(--paper); color: var(--ink); }
+
+  /* 参数行 */
+  .rows { display: flex; flex-direction: column; }
+  .row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 26px; align-items: end; padding: 11px 0; }
+  .row > label { padding-bottom: 10px; margin: 0; }
+
+  .seg { display: inline-flex; gap: 26px; padding-bottom: 8px; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label {
+    position: relative; font-family: var(--sans); font-size: 14px; letter-spacing: .04em;
+    color: var(--ink-3); padding: 0 0 6px; margin: 0; cursor: pointer;
+    transition: color .22s ease;
+  }
+  .seg label::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+    background: var(--cinnabar); transform: scaleX(0); transform-origin: left;
+    transition: transform .32s var(--ease);
+  }
+  .seg input:checked + label { color: var(--cinnabar); }
+  .seg input:checked + label::after { transform: scaleX(1); }
+
+  .req { color: var(--cinnabar); margin-left: 2px; }
+
+  /* 动作区 */
+  .act {
+    display: flex; align-items: center; justify-content: space-between; gap: 24px;
+    margin-top: 26px; padding-top: 22px;
+    background: linear-gradient(90deg, rgba(28, 27, 21, .13), rgba(28, 27, 21, 0) 72%) top left / 100% 1px no-repeat;
+  }
+
+  .srow { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-3); letter-spacing: .04em; }
+  .srow code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11.5px; color: var(--ink-2); }
+
+  .btn {
+    position: relative; overflow: hidden; flex: none;
+    font-family: var(--sans); font-size: 13.5px; letter-spacing: .1em;
+    color: var(--ink-2); background: transparent;
+    border: 1px solid var(--line); border-radius: 2px;
+    padding: 8px 18px; cursor: pointer;
+    transition: color .2s ease, border-color .2s ease, background .2s ease, opacity .2s ease, transform .12s ease;
+  }
+  .btn:hover { color: var(--ink); border-color: rgba(28, 27, 21, .34); background: rgba(255, 255, 255, .32); }
+  .btn:active { transform: scale(.985); }
+  .btn:disabled { opacity: .34; cursor: default; transform: none; }
+  .btn.sm { font-size: 12.5px; padding: 5px 12px; letter-spacing: .05em; }
+  .btn.ghost { border-color: transparent; }
+  .btn.ghost:hover { border-color: var(--line); }
+  .btn.danger { color: var(--cinnabar); border-color: rgba(166, 64, 42, .3); }
+  .btn.danger:hover { background: rgba(166, 64, 42, .07); border-color: rgba(166, 64, 42, .5); }
+
+  .btn.primary {
+    color: #fbf7ed; background: var(--cinnabar); border-color: var(--cinnabar);
+    padding: 11px 34px; font-size: 14px; letter-spacing: .3em; text-indent: .3em;
+    border-radius: 2px;
+  }
+  .btn.primary:hover { background: #b2482f; border-color: #b2482f; color: #fffdf6; }
+  .btn.primary:disabled { background: rgba(166, 64, 42, .3); border-color: transparent; color: rgba(251, 247, 237, .8); }
+
+  .ripple {
+    position: absolute; border-radius: 50%; pointer-events: none;
+    background: rgba(255, 255, 255, .42);
+    transform: translate(-50%, -50%) scale(0);
+    animation: rip .62s ease-out forwards;
+  }
+  @keyframes rip { to { transform: translate(-50%, -50%) scale(1); opacity: 0; } }
+
+  /* 结果 */
+  .result { display: none; margin-top: 26px; font-size: 13.5px; line-height: 1.7; }
+  .result.on { display: block; animation: paneIn .38s var(--ease) both; }
+  .result .h { font-family: var(--serif); font-size: 17px; letter-spacing: .18em; color: var(--moss); }
+  .result.bad .h { color: var(--cinnabar); }
+  .result .line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 8px 0 6px; }
+  .result .url {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 13px; color: var(--ink); word-break: break-all;
+  }
+  .result small { display: block; font-size: 12px; color: var(--ink-3); }
+
+  /* 列表 */
+  .lst { margin-bottom: 34px; }
+  .lh {
+    display: flex; align-items: baseline; gap: 10px; padding-bottom: 8px; margin-bottom: 4px;
+    background: linear-gradient(90deg, rgba(28, 27, 21, .12), rgba(28, 27, 21, 0) 60%) bottom left / 100% 1px no-repeat;
+  }
+  .lh h3 { font-family: var(--kai); font-size: 13px; font-weight: 400; letter-spacing: .2em; color: var(--ink-2); }
+  .cnt { font-size: 11.5px; color: var(--ink-3); }
+  .empty { padding: 18px 0; font-size: 12.5px; color: var(--ink-3); font-family: var(--kai); letter-spacing: .16em; }
+
+  .item { border-bottom: 1px solid var(--line-soft); }
+  .row-main { display: flex; align-items: center; gap: 16px; padding: 13px 0; transition: background .2s ease; }
+  .row-main:hover { background: rgba(255, 255, 255, .26); }
+  .main { min-width: 0; flex: 1; }
+  .name { font-size: 14px; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+  .badge {
+    font-family: var(--kai); font-size: 10.5px; letter-spacing: .1em; color: var(--ink-3);
+    border: 1px solid var(--line-soft); padding: 1px 5px; border-radius: 2px;
+  }
+  .meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--ink-3); margin-top: 3px; }
+  .meta .h { color: var(--moss); }
+  .ops { display: flex; gap: 8px; align-items: center; flex: none; }
+  .ask { font-size: 12px; color: var(--cinnabar); }
+
+  .edit { overflow: hidden; max-height: 0; transition: max-height .42s var(--ease); }
+  .item.open .edit { max-height: 300px; }
+  .edit-in { padding: 4px 0 18px; display: flex; flex-direction: column; gap: 12px; }
+  .edit-row { display: flex; align-items: flex-end; gap: 10px; }
+  .edit-row .fld { flex: 1; }
+
+  /* 日志 */
+  .logbox { display: flex; flex-direction: column; gap: 1px; padding-bottom: 40px; }
+  .l { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 16px; padding: 5px 0; font-size: 12.5px; color: var(--ink-3); }
+  .l .t { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11.5px; opacity: .6; }
+  .l .m { color: var(--ink-2); word-break: break-word; line-height: 1.55; }
+  .l.ok .m { color: var(--moss); }
+  .l.warn .m { color: var(--amber); }
+  .l.error .m { color: var(--cinnabar); }
+
+  /* 提示 */
+  .toast {
+    position: fixed; left: 50%; bottom: 42px; z-index: 20;
+    transform: translate(-50%, 14px); opacity: 0; pointer-events: none;
+    padding: 9px 20px; border-radius: 2px;
+    font-size: 12.5px; letter-spacing: .12em; color: var(--ink);
+    background: rgba(252, 249, 241, .78);
+    backdrop-filter: blur(14px) saturate(1.3);
+    box-shadow: 0 12px 40px -20px rgba(28, 27, 21, .5);
+    transition: opacity .28s ease, transform .38s var(--ease);
+  }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: rgba(28, 27, 21, .14); border-radius: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  @media (max-width: 900px) {
+    .panel { left: 128px; padding: 30px 26px 0 22px; }
+    .grp { grid-template-columns: 1fr; gap: 16px; }
+    .row { grid-template-columns: 1fr; gap: 2px; }
+    .row > label { padding-bottom: 0; }
+    .wheel { width: 340px; height: 340px; }
+  }
+</style>
+</head>
+<body>
+<svg id="wash" viewBox="0 0 1200 800" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <filter id="bleed" x="-30%" y="-30%" width="160%" height="160%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.008 0.014" numOctaves="4" seed="11" result="n" />
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="58" xChannelSelector="R" yChannelSelector="G" />
+      <feGaussianBlur stdDeviation="4" />
+    </filter>
+    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#33504a" stop-opacity=".26" />
+      <stop offset="1" stop-color="#33504a" stop-opacity=".03" />
+    </linearGradient>
+    <linearGradient id="g2" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#17150f" stop-opacity=".17" />
+      <stop offset="1" stop-color="#17150f" stop-opacity=".02" />
+    </linearGradient>
+  </defs>
+  <g filter="url(#bleed)">
+    <ellipse cx="120" cy="80" rx="235" ry="130" fill="url(#g1)" />
+    <ellipse cx="1105" cy="740" rx="215" ry="150" fill="url(#g2)" />
+    <ellipse cx="655" cy="26" rx="300" ry="30" fill="#17150f" opacity=".04" />
+    <ellipse cx="430" cy="300" rx="330" ry="210" fill="#33504a" opacity=".07" />
+    <ellipse cx="1020" cy="330" rx="300" ry="200" fill="#33504a" opacity=".05" />
+    <circle cx="972" cy="126" r="72" fill="#9c2c1e" opacity=".055" />
+    <circle cx="92" cy="646" r="48" fill="#17150f" opacity=".05" />
+  </g>
+</svg>
+<div class="grain"></div>
+<canvas id="ink"></canvas>
+
+<div class="wheel" id="wheel">
+  <div class="disc"></div>
+  <svg class="ring" viewBox="0 0 520 520" aria-label="部署 / 管理 / 日志">
+    <g class="sector" data-view="deploy" data-angle="-90">
+      <path d="M260 260 L78.13 155 A210 210 0 0 1 441.87 155 Z" />
+      <text x="260" y="131" dy="0">部署</text>
+    </g>
+    <g class="sector" data-view="manage" data-angle="30">
+      <path d="M260 260 L441.87 155 A210 210 0 0 1 260 470 Z" />
+      <text x="379" y="330" dy="8">管理</text>
+    </g>
+    <g class="sector" data-view="log" data-angle="150">
+      <path d="M260 260 L260 470 A210 210 0 0 1 78.13 365 Z" />
+      <text x="141" y="330" dy="8">日志</text>
+    </g>
+    <g class="hub" id="hub">
+      <circle class="hit" cx="260" cy="260" r="96" />
+      <circle class="mark" cx="260" cy="260" r="42" />
+      <circle class="dot" cx="260" cy="260" r="5" />
+    </g>
+  </svg>
+</div>
+
+<div class="panel" id="panel">
+  <div class="inner">
+
+    <div class="pane on" id="paneDeploy">
+      <div class="ph">
+        <h2>部署</h2>
+        <div class="ph-r">
+          <i class="dot" id="dLogin"></i><span id="tLogin">未登录</span>
+          <span class="sep">·</span><span>v<span id="tVer">—</span></span>
+        </div>
+      </div>
+
+      <div class="grp">
+        <div class="fld">
+          <label>账号</label>
+          <select id="selAccount" disabled><option>登录后读取</option></select>
+        </div>
+        <div class="fld">
+          <label>域名</label>
+          <select id="selZone" disabled><option>—</option></select>
+        </div>
+        <button class="btn" id="btnLogin">登录</button>
+      </div>
+
+      <div class="rows">
+        <div class="row">
+          <label>方式</label>
+          <div class="seg">
+            <input type="radio" name="target" id="tWorkers" value="workers" checked />
+            <label for="tWorkers">Workers</label>
+            <input type="radio" name="target" id="tPages" value="pages" />
+            <label for="tPages">Pages</label>
+          </div>
+        </div>
+        <div class="row">
+          <label id="lblName">名称</label>
+          <div class="fld"><input id="inName" value="jkpanel" spellcheck="false" /></div>
+        </div>
+        <div class="row">
+          <label id="lblHost">主机名</label>
+          <div class="fld"><input id="inHost" placeholder="jk.example.com" spellcheck="false" /></div>
+        </div>
+        <div class="row">
+          <label>面板密码</label>
+          <div class="fld"><input id="inPass" placeholder="admin" spellcheck="false" /></div>
+        </div>
+        <div class="row">
+          <label>Token</label>
+          <div class="fld"><input id="inToken" placeholder="留空则自动创建" spellcheck="false" /></div>
+        </div>
+      </div>
+
+      <div class="act">
+        <div class="srow" id="scriptInfo"></div>
+        <div style="display:flex;align-items:center;gap:16px">
+          <span class="srow" id="deployState"></span>
+          <button class="btn primary" id="btnDeploy" disabled>开始部署</button>
+        </div>
+      </div>
+
+      <div class="result" id="result"></div>
+    </div>
+
+    <div class="pane" id="paneManage">
+      <div class="ph">
+        <h2>管理</h2>
+        <div class="ph-r">
+          <select id="selAccount2" style="width:150px" disabled><option>登录后读取</option></select>
+          <button class="btn sm" id="btnReload">刷新</button>
+        </div>
+      </div>
+
+      <div class="lst">
+        <div class="lh"><h3>Worker</h3><span class="cnt" id="cWorkers"></span></div>
+        <div id="listWorkers"><div class="empty">暂无</div></div>
+      </div>
+
+      <div class="lst">
+        <div class="lh"><h3>Pages</h3><span class="cnt" id="cPages"></span></div>
+        <div id="listPages"><div class="empty">暂无</div></div>
+      </div>
+    </div>
+
+    <div class="pane" id="paneLog">
+      <div class="ph">
+        <h2>日志</h2>
+        <div class="ph-r"><button class="btn sm ghost" id="btnClear">清空</button></div>
+      </div>
+      <div class="logbox" id="log"></div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let lastSeq = 0, session = null, pollTimer = null, scriptMeta = null, hasUpdate = false, managing = false;
+let view = null;
+
+/* ------------------------------ 水墨涟漪 ------------------------------- */
+
+(function ink() {
+  const cv = $('ink');
+  const ctx = cv.getContext('2d');
+  let w = 0, h = 0, ripples = [];
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+  function resize() {
+    w = cv.width = Math.round(innerWidth * dpr);
+    h = cv.height = Math.round(innerHeight * dpr);
+    cv.style.width = innerWidth + 'px';
+    cv.style.height = innerHeight + 'px';
+  }
+  resize();
+  addEventListener('resize', resize, { passive: true });
+
+  window.inkRipple = function (x, y, strength) {
+    ripples.push({ x: x * dpr, y: y * dpr, r: 2 * dpr, a: (strength || 1) * 0.5, w: dpr });
+    if (ripples.length > 24) ripples.shift();
+  };
+
+  let frame = 0, dirty = false;
+  function tick() {
+    frame++;
+    if (!ripples.length && !dirty) { requestAnimationFrame(tick); return; }
+    ctx.clearRect(0, 0, w, h);
+    dirty = ripples.length > 0;
+    if (frame % 150 === 0) {
+      inkRipple(innerWidth * (0.16 + Math.random() * 0.68), innerHeight * (0.2 + Math.random() * 0.6), 0.26);
+    }
+    for (let i = 0; i < ripples.length; i++) {
+      const r = ripples[i];
+      r.r += 1.1 * dpr;
+      r.a *= 0.986;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, 6.2832);
+      ctx.strokeStyle = 'rgba(52,66,68,' + (r.a * 0.1).toFixed(3) + ')';
+      ctx.lineWidth = r.w;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r * 0.73, 0, 6.2832);
+      ctx.strokeStyle = 'rgba(52,66,68,' + (r.a * 0.045).toFixed(3) + ')';
+      ctx.stroke();
+    }
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      if (ripples[i].a <= 0.015 || ripples[i].r > Math.max(w, h) * 0.6) ripples.splice(i, 1);
+    }
+    requestAnimationFrame(tick);
+  }
+  tick();
+
+  addEventListener('pointerdown', (e) => inkRipple(e.clientX, e.clientY, 0.8), { passive: true });
+})();
+
+/* -------------------------------- 转盘 --------------------------------- */
+
+const ANGLES = { deploy: -90, manage: 30, log: 150 };
+
+function layoutWheel() {
+  const wh = $('wheel');
+  const size = wh.offsetWidth || 520;
+  const narrow = innerWidth < 900;
+  const dockSize = narrow ? 104 : 168;
+  const s = view ? dockSize / size : 1;
+  const cx = view ? (narrow ? 60 + dockSize / 2 : 44 + dockSize / 2) : innerWidth / 2;
+  const dx = cx - innerWidth / 2;
+  const rot = view ? 180 - ANGLES[view] : 0;
+  wh.style.transform =
+    'translate(-50%, -50%) translate(' + dx.toFixed(1) + 'px, 0) rotate(' + rot + 'deg) scale(' + s.toFixed(4) + ')';
+}
+
+function setView(v) {
+  if (view === v) return;
+  view = v;
+  managing = v === 'manage';
+  $('wheel').classList.toggle('docked', !!v);
+  document.querySelectorAll('.sector').forEach((s) => s.classList.toggle('on', s.dataset.view === v));
+  $('panel').classList.toggle('on', !!v);
+  document.querySelectorAll('.pane').forEach((p) => p.classList.remove('on'));
+  if (v) {
+    const pane = $('pane' + v.charAt(0).toUpperCase() + v.slice(1));
+    if (pane) pane.classList.add('on');
+  }
+  layoutWheel();
+  if (v === 'manage') loadResources();
+}
+
+document.querySelectorAll('.sector').forEach((s) => {
+  s.addEventListener('click', (e) => {
+    inkRipple(e.clientX, e.clientY, 1.05);
+    setView(s.dataset.view);
+  });
+});
+
+$('hub').addEventListener('click', (e) => {
+  e.stopPropagation();
+  inkRipple(e.clientX, e.clientY, 0.7);
+  setView(null);
+});
+
+addEventListener('resize', layoutWheel, { passive: true });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && view) setView(null); });
+
+/* -------------------------------- 提示 --------------------------------- */
+
+let toastTimer = null;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 1700);
+}
+
+/* -------------------------------- 日志 --------------------------------- */
+
+function addLog(level, msg) {
+  const box = $('log');
+  const row = document.createElement('div');
+  row.className = 'l ' + level;
+  const t = document.createElement('span');
+  t.className = 't';
+  const d = new Date();
+  t.textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+  const m = document.createElement('span');
+  m.className = 'm';
+  m.textContent = msg;
+  row.append(t, m);
+  box.append(row);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function pullLogs() {
+  try {
+    const j = await (await fetch('/api/logs?since=' + lastSeq)).json();
+    (j.logs || []).forEach((l) => {
+      lastSeq = Math.max(lastSeq, l.seq);
+      addLog(l.level, l.msg);
+    });
+  } catch {}
+}
+const startPoll = () => {
+  if (!pollTimer) pollTimer = setInterval(pullLogs, 600);
+  $('wheel').classList.add('busy');
+};
+const stopPoll = () => {
+  clearInterval(pollTimer);
+  pollTimer = null;
+  $('wheel').classList.remove('busy');
+};
+
+/* ------------------------------ 工具函数 ------------------------------- */
+
+function ago(ms) {
+  if (!ms || Number.isNaN(ms)) return '—';
+  const diff = Date.now() - ms;
+  if (diff < 60000) return '刚刚';
+  if (diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前';
+  if (diff < 86400000) return Math.floor(diff / 3600000) + ' 小时前';
+  return Math.floor(diff / 86400000) + ' 天前';
+}
+const fmtSize = (n) => (n ? (n / 1024).toFixed(0) + ' KB' : '—');
+const setDot = (id, cls) => { const el = $(id); if (el) el.className = 'dot' + (cls ? ' ' + cls : ''); };
+const target = () => document.querySelector('input[name="target"]:checked').value;
+
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.btn');
+  if (!b || b.disabled) return;
+  const r = b.getBoundingClientRect();
+  const s = document.createElement('span');
+  s.className = 'ripple';
+  const size = Math.max(r.width, r.height) * 2.2;
+  s.style.width = s.style.height = size + 'px';
+  s.style.left = (e.clientX - r.left) + 'px';
+  s.style.top = (e.clientY - r.top) + 'px';
+  b.append(s);
+  setTimeout(() => s.remove(), 640);
+});
+
+/* -------------------------------- 启动 --------------------------------- */
+
+async function boot() {
+  try {
+    const h = await (await fetch('/api/health')).json();
+    $('tVer').textContent = h.version || '—';
+    scriptMeta = h.script;
+    if (!h.browser) { $('btnLogin').disabled = true; $('btnLogin').textContent = '缺少浏览器'; }
+  } catch {}
+  renderScript();
+  await trySession();
+  autoCheckScript();
+  layoutWheel();
+}
+
+function renderScript() {
+  const el = $('scriptInfo');
+  el.textContent = '';
+  if (!scriptMeta) {
+    el.append(document.createTextNode('脚本未下载'));
+    const b = document.createElement('button');
+    b.className = 'btn sm ghost';
+    b.textContent = '获取';
+    b.onclick = checkScript;
+    el.append(b);
+    return;
+  }
+  const code = document.createElement('code');
+  code.textContent = scriptMeta.sha.slice(0, 8);
+  el.append(document.createTextNode('脚本'), code, document.createTextNode(fmtSize(scriptMeta.size)));
+  if (hasUpdate) {
+    const tag = document.createElement('span');
+    tag.style.color = 'var(--cinnabar)';
+    tag.textContent = '有新版本';
+    el.append(tag);
+  }
+  const b = document.createElement('button');
+  b.className = 'btn sm ghost';
+  b.textContent = hasUpdate ? '更新' : '检查更新';
+  b.onclick = checkScript;
+  el.append(b);
+}
+
+async function autoCheckScript() {
+  try {
+    const j = await (await fetch('/api/script/check')).json();
+    if (j.error) return;
+    if (!j.current) {
+      const d = await (await fetch('/api/script/download', { method: 'POST' })).json();
+      if (d.ok) {
+        scriptMeta = d.script;
+        renderScript();
+        addLog('ok', '脚本已就绪 ' + d.script.sha.slice(0, 8));
+      }
+      return;
+    }
+    if (j.hasUpdate) {
+      hasUpdate = true;
+      scriptMeta = j.current;
+      renderScript();
+      addLog('info', '脚本有新版本 ' + j.remote.sha.slice(0, 8));
+    }
+  } catch {}
+}
+
+async function checkScript() {
+  try {
+    const j = await (await fetch('/api/script/check')).json();
+    if (j.error) { addLog('warn', '检查更新失败：' + j.error); return; }
+    if (!j.hasUpdate) {
+      hasUpdate = false; renderScript(); toast('已是最新'); return;
+    }
+    addLog('info', '发现新版本 ' + j.remote.sha.slice(0, 8));
+    const d = await (await fetch('/api/script/download', { method: 'POST' })).json();
+    if (!d.ok) throw new Error(d.error || '下载失败');
+    scriptMeta = d.script; hasUpdate = false;
+    renderScript();
+    addLog('ok', '脚本已更新到 ' + d.script.sha.slice(0, 8));
+  } catch (e) { addLog('error', '检查更新失败：' + e.message); }
+}
+
+/* -------------------------------- 登录 --------------------------------- */
+
+async function trySession() {
+  try {
+    const s = await (await fetch('/api/session')).json();
+    if (s.loggedIn) { session = s; applySession(); return true; }
+    $('tLogin').textContent = '未登录';
+  } catch {}
+  return false;
+}
+
+function applySession() {
+  setDot('dLogin', 'ok');
+  $('tLogin').textContent = (session.accounts[0] && session.accounts[0].name) || '已登录';
+  $('btnLogin').textContent = '重新登录';
+  fillAccounts();
+}
+
+function fillAccounts() {
+  const a = $('selAccount'), b = $('selAccount2');
+  a.innerHTML = ''; b.innerHTML = '';
+  session.accounts.forEach((x) => { a.add(new Option(x.name, x.id)); b.add(new Option(x.name, x.id)); });
+  a.disabled = false; b.disabled = false;
+  onAccount();
+  checkReady();
+}
+
+$('btnLogin').onclick = async () => {
+  const btn = $('btnLogin');
+  btn.disabled = true; btn.textContent = '启动中';
+  startPoll();
+  try {
+    const r = await fetch('/api/browser', { method: 'POST' });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || '启动失败');
+    addLog('info', '浏览器已打开，等待登录');
+    const ok = await waitLogin();
+    if (!ok) addLog('warn', '等待登录超时');
+  } catch (e) {
+    addLog('error', '启动浏览器失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = session ? '重新登录' : '登录';
+  }
+};
+
+async function waitLogin() {
+  for (let i = 0; i < 200; i++) {
+    const s = await (await fetch('/api/session')).json().catch(() => null);
+    if (s && s.loggedIn) {
+      session = s; applySession();
+      addLog('ok', '已登录 ' + (s.accounts[0] ? s.accounts[0].name : ''));
+      toast('已登录');
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  return false;
+}
+
+/* ------------------------------ 账号与域名 ---------------------------- */
+
+function onAccount() {
+  const acct = $('selAccount').value;
+  const zones = (session && session.zones && session.zones[acct]) || [];
+  const zs = $('selZone');
+  zs.innerHTML = '';
+  zones.forEach((z) => zs.add(new Option(z.name + (z.status === 'active' ? '' : '（' + z.status + '）'), z.id)));
+  zs.disabled = !zones.length;
+  if (zones.length) $('inHost').value = 'jk.' + zones[0].name;
+  checkReady();
+}
+
+$('selAccount').addEventListener('change', onAccount);
+$('selZone').addEventListener('change', () => {
+  const z = $('selZone');
+  const name = z.options[z.selectedIndex] && z.options[z.selectedIndex].textContent.replace(/（.*?）/g, '');
+  if (name) $('inHost').value = 'jk.' + name;
+  checkReady();
+});
+$('selAccount2').addEventListener('change', () => { if (managing) loadResources(); });
+
+/* ------------------------------ 部署参数 ------------------------------- */
+
+function onTarget() {
+  const pages = target() === 'pages';
+  $('lblName').textContent = pages ? '项目名' : '名称';
+  $('lblHost').innerHTML = pages ? '主机名' : '主机名 <span class="req">*</span>';
+  $('inHost').placeholder = pages ? '留空用 pages.dev' : 'jk.example.com';
+  checkReady();
+}
+document.querySelectorAll('input[name="target"]').forEach((el) => el.addEventListener('change', onTarget));
+$('inHost').addEventListener('input', checkReady);
+
+function checkReady() {
+  const ok = $('selAccount').value && $('selZone').value && (target() === 'pages' || $('inHost').value.trim());
+  $('btnDeploy').disabled = !ok;
+}
+
+/* -------------------------------- 部署 --------------------------------- */
+
+$('btnDeploy').onclick = async (ev) => {
+  const payload = {
+    target: target(),
+    accountId: $('selAccount').value,
+    zoneId: $('selZone').value,
+    hostname: $('inHost').value.trim(),
+    scriptName: $('inName').value.trim() || 'jkpanel',
+    password: $('inPass').value,
+    manualToken: $('inToken').value.trim(),
+    refreshScript: hasUpdate,
+  };
+  $('btnDeploy').disabled = true;
+  $('deployState').textContent = '执行中';
+  $('result').className = 'result';
+  startPoll();
+  inkRipple(ev.clientX, ev.clientY, 1.5);
+  try {
+    const r = await fetch('/api/deploy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const j = await r.json();
+    await pullLogs();
+    showResult(j);
+    if (j.ok && j.script) {
+      scriptMeta = { sha: j.script.sha, size: j.script.size, at: Date.now() };
+      hasUpdate = false;
+      renderScript();
+      toast('部署完成');
+    }
+  } catch (e) {
+    showResult({ ok: false, error: e.message });
+  } finally {
+    $('btnDeploy').disabled = false;
+    $('deployState').textContent = '';
+    stopPoll();
+  }
+};
+
+function showResult(j) {
+  const box = $('result');
+  box.textContent = '';
+  if (!j.ok) {
+    box.className = 'result bad on';
+    const h = document.createElement('div');
+    h.className = 'h';
+    h.textContent = '部署失败';
+    const p = document.createElement('div');
+    p.textContent = j.error || '未知错误';
+    box.append(h, p);
+    return;
+  }
+  box.className = 'result ok on';
+  const head = document.createElement('div');
+  head.className = 'h';
+  head.textContent = '部署完成';
+  const row = document.createElement('div');
+  row.className = 'line';
+  const url = document.createElement('span');
+  url.className = 'url';
+  url.textContent = j.url;
+  const copy = document.createElement('button');
+  copy.className = 'btn sm';
+  copy.textContent = '复制';
+  copy.onclick = () => navigator.clipboard.writeText(j.url).then(() => toast('已复制'));
+  const open = document.createElement('a');
+  open.className = 'btn sm';
+  open.href = j.url;
+  open.target = '_blank';
+  open.rel = 'noreferrer';
+  open.textContent = '打开';
+  open.style.cssText = 'display:inline-flex;align-items:center;text-decoration:none';
+  row.append(url, copy, open);
+
+  const tip = document.createElement('small');
+  const onPagesDev = /\.pages\.dev$/i.test(j.url || '');
+  tip.textContent = onPagesDev
+    ? 'pages.dev 默认域，gRPC 节点不可用。可在管理页挂域名。'
+    : '首次访问用面板密码登录。gRPC 需到域名「网络」页手动开启。';
+  box.append(head, row, tip);
+}
+
+/* -------------------------------- 管理 --------------------------------- */
+
+async function loadResources() {
+  const acct = $('selAccount2').value;
+  if (!acct) return;
+  if (!session) { addLog('warn', '需要先登录'); return; }
+  const btn = $('btnReload');
+  btn.disabled = true; btn.textContent = '读取中';
+  try {
+    const j = await (await fetch('/api/resources?accountId=' + encodeURIComponent(acct))).json();
+    if (!j.ok) throw new Error(j.error || '读取失败');
+    renderWorkers(j.workers || [], acct);
+    renderPages(j.pages || [], acct);
+  } catch (e) {
+    addLog('error', '读取资源失败：' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '刷新';
+  }
+}
+$('btnReload').onclick = loadResources;
+
+function itemEl({ name, meta, edit, ops }) {
+  const wrap = document.createElement('div');
+  wrap.className = 'item';
+
+  const main = document.createElement('div');
+  main.className = 'row-main';
+
+  const box = document.createElement('div');
+  box.className = 'main';
+  const n = document.createElement('div');
+  n.className = 'name';
+  n.append(document.createTextNode(name));
+  const b = document.createElement('span');
+  b.className = 'badge';
+  b.textContent = 'JKPanel';
+  n.append(b);
+  const m = document.createElement('div');
+  m.className = 'meta';
+  meta.forEach((s) => {
+    const el = document.createElement('span');
+    if (s.startsWith('http') || s.includes('.')) el.className = 'h';
+    el.textContent = s;
+    m.append(el);
+  });
+  box.append(n, m);
+
+  const opBox = document.createElement('div');
+  opBox.className = 'ops';
+  ops.forEach((o) => {
+    const btn = document.createElement('button');
+    btn.className = 'btn sm' + (o.danger ? ' danger' : ' ghost');
+    btn.textContent = o.label;
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      o.run(wrap, opBox, btn);
+    };
+    opBox.append(btn);
+  });
+
+  main.append(box, opBox);
+  wrap.append(main);
+
+  if (edit) {
+    const e = document.createElement('div');
+    e.className = 'edit';
+    const inner = document.createElement('div');
+    inner.className = 'edit-in';
+    edit(inner, wrap);
+    e.append(inner);
+    wrap.append(e);
+    main.style.cursor = 'pointer';
+    main.addEventListener('click', (ev) => {
+      if (ev.target.closest('.ops')) return;
+      wrap.classList.toggle('open');
+      inkRipple(ev.clientX, ev.clientY, 0.45);
+    });
+  }
+  return wrap;
+}
+
+function editRow(parent, label, value, placeholder, buttons) {
+  const row = document.createElement('div');
+  row.className = 'edit-row';
+  const fld = document.createElement('div');
+  fld.className = 'fld';
+  const lb = document.createElement('label');
+  lb.textContent = label;
+  const inp = document.createElement('input');
+  inp.value = value || '';
+  inp.placeholder = placeholder || '';
+  inp.spellcheck = false;
+  fld.append(lb, inp);
+  row.append(fld);
+  buttons.forEach((b) => {
+    const btn = document.createElement('button');
+    btn.className = 'btn sm' + (b.kind ? ' ' + b.kind : '');
+    btn.textContent = b.label;
+    btn.onclick = () => b.run(inp.value.trim(), btn);
+    row.append(btn);
+  });
+  parent.append(row);
+  return inp;
+}
+
+async function post(path, body) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || '请求失败');
+  return j;
+}
+
+async function busyBtn(btn, label, fn) {
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = label;
+  try {
+    await fn();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+function renderWorkers(list, acct) {
+  const box = $('listWorkers');
+  box.textContent = '';
+  $('cWorkers').textContent = list.length ? list.length + ' 个' : '';
+  if (!list.length) { box.innerHTML = '<div class="empty">暂无</div>'; return; }
+
+  list.forEach((w) => {
+    const hosts = (w.domains || []).map((d) => d.hostname);
+    const row = itemEl({
+      name: w.name,
+      meta: [hosts.length ? hosts.join('  ') : '未绑域名', '改于 ' + ago(Date.parse(w.modified))],
+      ops: [
+        {
+          label: '更新',
+          run: (el, opsBox, btn) => busyBtn(btn, '更新中', async () => {
+            try {
+              await post('/api/refresh', { target: 'workers', accountId: acct, name: w.name });
+              addLog('ok', '已更新 ' + w.name);
+              toast('脚本已更新');
+            } catch (e) { addLog('error', e.message); }
+          }),
+        },
+        {
+          label: '删除',
+          danger: true,
+          run: (el, opsBox, btn) => confirmInline(btn, opsBox, async () => {
+            await post('/api/delete', { kind: 'worker', accountId: acct, name: w.name });
+            addLog('ok', '已删除 ' + w.name);
+            el.remove();
+            toast('已删除');
+          }),
+        },
+      ],
+      edit: (inner) => {
+        const zone = $('selZone').value;
+        editRow(inner, '自定义域名', hosts[0] || '', 'jk.example.com', [
+          {
+            label: '换绑',
+            kind: 'danger',
+            run: (v, btn) => busyBtn(btn, '保存中', async () => {
+              try {
+                await post('/api/worker/domain', { accountId: acct, zoneId: zone, name: w.name, hostname: v });
+                addLog('ok', '域名已改为 ' + (v || '未绑定'));
+                toast('域名已更新');
+                loadResources();
+              } catch (e) { addLog('error', e.message); }
+            }),
+          },
+        ]);
+        editRow(inner, '面板密码', '', '留空不改', [
+          {
+            label: '保存',
+            kind: 'danger',
+            run: (v, btn) => busyBtn(btn, '保存中', async () => {
+              if (!v) { toast('密码为空'); return; }
+              try {
+                await post('/api/refresh', { target: 'workers', accountId: acct, name: w.name, password: v });
+                addLog('ok', '已改密码并重新部署');
+                toast('密码已更新');
+              } catch (e) { addLog('error', e.message); }
+            }),
+          },
+        ]);
+      },
+    });
+    box.append(row);
+  });
+}
+
+function renderPages(list, acct) {
+  const box = $('listPages');
+  box.textContent = '';
+  $('cPages').textContent = list.length ? list.length + ' 个' : '';
+  if (!list.length) { box.innerHTML = '<div class="empty">暂无</div>'; return; }
+
+  list.forEach((p) => {
+    const hosts = (p.domains || []).filter((d) => !d.endsWith('.pages.dev'));
+    const row = itemEl({
+      name: p.name,
+      meta: [hosts.length ? hosts.join('  ') : p.subdomain, '建于 ' + ago(Date.parse(p.created))],
+      ops: [
+        {
+          label: '更新',
+          run: (el, opsBox, btn) => busyBtn(btn, '更新中', async () => {
+            try {
+              await post('/api/refresh', { target: 'pages', accountId: acct, name: p.name });
+              addLog('ok', '已更新 ' + p.name);
+              toast('脚本已更新');
+            } catch (e) { addLog('error', e.message); }
+          }),
+        },
+        {
+          label: '删除',
+          danger: true,
+          run: (el, opsBox, btn) => confirmInline(btn, opsBox, async () => {
+            await post('/api/delete', { kind: 'pages', accountId: acct, name: p.name });
+            addLog('ok', '已删除 ' + p.name);
+            el.remove();
+            toast('已删除');
+          }),
+        },
+      ],
+      edit: (inner) => {
+        const zone = $('selZone').value;
+        editRow(inner, '自定义域名', hosts[0] || '', 'jk.example.com', [
+          {
+            label: '添加',
+            kind: 'danger',
+            run: (v, btn) => busyBtn(btn, '添加中', async () => {
+              if (!v) { toast('请填域名'); return; }
+              try {
+                await post('/api/pages/domain', { accountId: acct, zoneId: zone, name: p.name, hostname: v, action: 'add' });
+                addLog('ok', '已挂域名 ' + v);
+                toast('域名已添加');
+                loadResources();
+              } catch (e) { addLog('error', e.message); }
+            }),
+          },
+          {
+            label: '移除',
+            run: (v, btn) => busyBtn(btn, '移除中', async () => {
+              if (!v) { toast('请填域名'); return; }
+              try {
+                await post('/api/pages/domain', { accountId: acct, zoneId: zone, name: p.name, hostname: v, action: 'remove' });
+                addLog('ok', '已移除域名 ' + v);
+                toast('域名已移除');
+                loadResources();
+              } catch (e) { addLog('error', e.message); }
+            }),
+          },
+        ]);
+        editRow(inner, '面板密码', '', '留空不改', [
+          {
+            label: '保存',
+            kind: 'danger',
+            run: (v, btn) => busyBtn(btn, '保存中', async () => {
+              if (!v) { toast('密码为空'); return; }
+              try {
+                await post('/api/refresh', { target: 'pages', accountId: acct, name: p.name, password: v });
+                addLog('ok', '已改密码并重新部署');
+                toast('密码已更新');
+              } catch (e) { addLog('error', e.message); }
+            }),
+          },
+        ]);
+      },
+    });
+    box.append(row);
+  });
+}
+
+function confirmInline(btn, opsBox, run) {
+  const saved = Array.from(opsBox.children);
+  const ask = document.createElement('span');
+  ask.className = 'ask';
+  ask.textContent = '确认？';
+  const yes = document.createElement('button');
+  yes.className = 'btn sm danger';
+  yes.textContent = '删除';
+  const no = document.createElement('button');
+  no.className = 'btn sm ghost';
+  no.textContent = '取消';
+  opsBox.replaceChildren(ask, yes, no);
+  no.onclick = () => opsBox.replaceChildren(...saved);
+  yes.onclick = async () => {
+    yes.disabled = true;
+    yes.textContent = '…';
+    try {
+      await run();
+    } catch (e) {
+      addLog('error', '删除失败：' + e.message);
+      yes.disabled = false;
+      yes.textContent = '重试';
+    }
+  };
+}
+
+$('btnClear').onclick = () => { $('log').textContent = ''; };
+
+onTarget();
+boot();
+</script>
+</body>
+</html>
