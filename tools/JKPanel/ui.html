@@ -37,12 +37,24 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  /* 背景三层：墨晕 SVG / 宣纸颗粒 / 涟漪 canvas */
+  /* 背景四层：墨晕 / 纸纤维 / 帘纹 / 纸边暗角 */
   #wash { position: fixed; inset: 0; width: 100%; height: 100%; opacity: .92; pointer-events: none; }
 
   .grain {
-    position: fixed; inset: 0; pointer-events: none; opacity: .055; mix-blend-mode: multiply;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+    position: fixed; inset: 0; pointer-events: none; mix-blend-mode: multiply; opacity: .075;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .laid {
+    position: fixed; inset: 0; pointer-events: none; opacity: .55;
+    background-image: repeating-linear-gradient(to bottom, rgba(118,106,82,.06) 0 1px, transparent 1px 34px);
+    -webkit-mask-image: radial-gradient(125% 105% at 50% 42%, #000 42%, transparent 100%);
+    mask-image: radial-gradient(125% 105% at 50% 42%, #000 42%, transparent 100%);
+  }
+
+  .vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    box-shadow: inset 0 0 190px 44px rgba(96,84,60,.14), inset 0 0 46px rgba(96,84,60,.06);
   }
 
   #ink { position: fixed; inset: 0; pointer-events: none; }
@@ -53,7 +65,7 @@
     position: fixed; left: 50%; top: 50%; width: 520px; height: 520px;
     transform: translate(-50%, -50%);
     transform-origin: 50% 50%;
-    transition: transform .62s var(--ease);
+    transition: transform .68s cubic-bezier(.2,.72,.14,1);
     will-change: transform;
     z-index: 4;
   }
@@ -61,63 +73,103 @@
   .disc {
     position: absolute; inset: 0; border-radius: 50%;
     background:
-      radial-gradient(circle at 38% 28%, rgba(255, 254, 249, .9), rgba(252, 248, 238, .52) 56%, rgba(250, 245, 234, .2) 100%);
+      radial-gradient(circle at 34% 24%, rgba(253,250,242,.82), rgba(248,243,231,.5) 56%, rgba(244,238,224,.2) 100%);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, .9),
-      inset 0 -1px 0 rgba(255, 255, 255, .34),
-      0 30px 80px -46px rgba(28, 27, 21, .5);
+      inset 0 1px 0 rgba(255,255,255,.7),
+      0 22px 60px -50px rgba(28,27,21,.36);
   }
-
   .disc::after {
-    content: ""; position: absolute; inset: 14px; border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, .55);
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    mix-blend-mode: multiply; opacity: .06; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.95' numOctaves='3'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 
   .ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 
   .sector { cursor: pointer; }
-  .sector path {
-    fill: transparent;
-    stroke: rgba(28, 27, 21, .13);
-    stroke-width: 1;
-    vector-effect: non-scaling-stroke;
-    transition: fill .22s ease, stroke .22s ease;
-  }
-  .sector:hover path { fill: rgba(255, 255, 255, .38); }
-  .sector.on path { fill: rgba(166, 64, 42, .075); stroke: rgba(166, 64, 42, .3); }
+  .sector .face { fill: rgba(255,255,255,0); transition: fill .3s ease; }
+  .sector:hover .face { fill: rgba(255,255,255,.34); }
+  .sector.on .face { fill: rgba(166,64,42,.075); }
 
   .sector text {
-    font-family: var(--serif);
-    font-size: 25px;
-    letter-spacing: .16em;
-    fill: var(--ink-2);
+    font-family: var(--kai);
+    font-size: 27px;
+    letter-spacing: .14em;
+    fill: #24221a;
+    opacity: .82;
     text-anchor: middle;
-    transition: fill .22s ease, opacity .26s ease;
+    transition: fill .24s ease, opacity .24s ease, font-size .3s var(--ease);
     pointer-events: none;
   }
-  .sector:hover text { fill: var(--ink); }
-  .sector.on text { fill: var(--cinnabar); }
+  .sector:hover text { fill: #15140f; opacity: .96; }
+  .sector.on text { fill: #a6402a; opacity: 1; font-size: 30px; }
 
-  .wheel.docked .sector text { opacity: 0; }
-  .wheel.docked .sector path { stroke: rgba(28, 27, 21, .26); }
-  .wheel.docked .sector.on path { fill: rgba(166, 64, 42, .16); stroke: rgba(166, 64, 42, .5); }
-  .wheel.docked .disc::after { opacity: 0; }
+  .sector .tick {
+    fill: none; stroke: #a6402a; stroke-width: 2.2; stroke-linecap: round;
+    opacity: 0; transition: opacity .3s ease;
+  }
+  .sector.on .tick { opacity: .8; }
+
+  .wheel.docked .sector text,
+  .wheel.docked .sector .tick { opacity: 0; }
+  .wheel.docked .sector.on .face { fill: rgba(166,64,42,.115); }
+  .wheel.docked .hub { opacity: 0; }
 
   .hub { cursor: pointer; }
   .hub .hit { fill: transparent; }
-  .hub .dot { fill: var(--cinnabar); transition: r .3s var(--ease), opacity .3s ease; }
-  .hub .mark { fill: none; stroke: rgba(28, 27, 21, .2); stroke-width: 1; vector-effect: non-scaling-stroke; transition: stroke .22s ease; }
-  .hub:hover .mark { stroke: rgba(28, 27, 21, .42); }
-  .wheel.docked .hub .dot { opacity: .85; }
-  .wheel.docked .hub .mark { stroke-opacity: .5; }
+  .hub .name {
+    font-family: var(--kai); font-size: 15px; letter-spacing: .3em;
+    fill: #35322a; opacity: .78; text-anchor: middle; pointer-events: none;
+    transition: opacity .24s ease;
+  }
+  .hub .ver {
+    font-family: var(--sans); font-size: 10px; letter-spacing: .2em;
+    fill: #8e8672; opacity: .85; text-anchor: middle; pointer-events: none;
+  }
+  .hub:hover .name { opacity: 1; }
 
-  @keyframes breathe { 0%, 100% { fill-opacity: .14; } 50% { fill-opacity: .55; } }
-  .wheel.docked.busy .sector[data-view="log"] path { animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { fill-opacity: .05; } 50% { fill-opacity: .3; } }
+  .wheel.docked.busy .sector[data-view="log"] .face { animation: breathe 2.6s ease-in-out infinite; }
+
+  /* --------------------------- 收缩后的导航 --------------------------- */
+
+  .brandbar {
+    position: fixed; left: 40px; right: 40px; top: 28px;
+    display: flex; align-items: baseline; justify-content: space-between;
+    font-size: 12px; letter-spacing: .2em; color: var(--ink-3);
+    opacity: 0; pointer-events: none; z-index: 5;
+    transition: opacity .32s ease .12s;
+  }
+  body.docked .brandbar { opacity: 1; }
+  .brandbar .b1 { font-family: var(--kai); font-size: 14px; letter-spacing: .3em; color: var(--ink-2); }
+  .brandbar .sep { opacity: .45; margin: 0 7px; }
+
+  .docknav {
+    position: fixed; left: 208px; top: 50%;
+    transform: translate3d(-10px, -50%, 0);
+    opacity: 0; pointer-events: none; z-index: 5;
+    transition: opacity .3s ease .14s, transform .52s var(--ease) .1s;
+  }
+  body.docked .docknav { opacity: 1; transform: translate3d(0, -50%, 0); pointer-events: auto; }
+  .docknav b {
+    display: block; position: relative; padding: 9px 0 9px 16px;
+    font-family: var(--kai); font-weight: 400; font-size: 16px;
+    letter-spacing: .24em; color: var(--ink-3); cursor: pointer;
+    transition: color .26s ease;
+  }
+  .docknav b::before {
+    content: ""; position: absolute; left: 0; top: 50%; width: 2px; height: 0;
+    background: var(--cinnabar); transform: translateY(-50%);
+    transition: height .34s var(--ease);
+  }
+  .docknav b:hover { color: var(--ink-2); }
+  .docknav b.on { color: var(--cinnabar); }
+  .docknav b.on::before { height: 20px; }
 
   /* ------------------------------ 内容区 ------------------------------ */
 
   .panel {
-    position: fixed; top: 0; right: 0; bottom: 0; left: 232px;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 322px;
     padding: 46px 64px 0 44px;
     overflow-y: auto; overflow-x: hidden;
     opacity: 0;
@@ -128,7 +180,7 @@
   }
   .panel.on { opacity: 1; transform: translate3d(0, 0, 0); pointer-events: auto; }
 
-  .inner { max-width: 700px; padding-bottom: 60px; }
+  .inner { max-width: 760px; padding-bottom: 60px; }
 
   .pane { display: none; }
   .pane.on { display: block; animation: paneIn .4s var(--ease) both; }
@@ -322,6 +374,13 @@
     .row > label { padding-bottom: 0; }
     .wheel { width: 340px; height: 340px; }
   }
+
+  @media (max-width: 900px) {
+    .brandbar { left: 22px; right: 22px; top: 18px; }
+    .docknav { left: 168px; }
+    .docknav b { font-size: 15px; padding: 7px 0 7px 13px; }
+    .panel { left: 264px; padding: 40px 24px 0 14px; }
+  }
 </style>
 </head>
 <body>
@@ -345,34 +404,132 @@
     <ellipse cx="120" cy="80" rx="235" ry="130" fill="url(#g1)" />
     <ellipse cx="1105" cy="740" rx="215" ry="150" fill="url(#g2)" />
     <ellipse cx="655" cy="26" rx="300" ry="30" fill="#17150f" opacity=".04" />
-    <ellipse cx="430" cy="300" rx="330" ry="210" fill="#33504a" opacity=".07" />
-    <ellipse cx="1020" cy="330" rx="300" ry="200" fill="#33504a" opacity=".05" />
+    <ellipse cx="410" cy="286" rx="300" ry="180" fill="#33504a" opacity=".045" />
+    <ellipse cx="1046" cy="352" rx="260" ry="170" fill="#33504a" opacity=".035" />
     <circle cx="972" cy="126" r="72" fill="#9c2c1e" opacity=".055" />
     <circle cx="92" cy="646" r="48" fill="#17150f" opacity=".05" />
   </g>
 </svg>
 <div class="grain"></div>
 <canvas id="ink"></canvas>
+<div class="laid"></div>
+<div class="vignette"></div>
+
+<div class="brandbar" id="brandbar">
+  <span class="b1">JKPanel</span>
+  <span><span id="sLogin">未登录</span><span class="sep">·</span>v<span id="sVer">1.0.2</span></span>
+</div>
+
+<div class="docknav" id="docknav">
+  <b data-view="deploy">部署</b>
+  <b data-view="manage">管理</b>
+  <b data-view="log">日志</b>
+</div>
 
 <div class="wheel" id="wheel">
   <div class="disc"></div>
   <svg class="ring" viewBox="0 0 520 520" aria-label="部署 / 管理 / 日志">
+    <defs>
+      <filter id="brush" x="-14%" y="-14%" width="128%" height="128%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.026" numOctaves="2" seed="9" result="t" />
+        <feDisplacementMap in="SourceGraphic" in2="t" scale="2.6" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+      <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="5" />
+      </filter>
+    </defs>
+
+    <g filter="url(#brush)" fill="none" stroke="#171610" stroke-linecap="round">
+      <g filter="url(#soft)">
+      <path d="M238.3 53.1A208 208 0 0 1 266.3 52.1" stroke-width="15.6" stroke-opacity=".05" />
+      <path d="M344.7 70.0A208 208 0 0 1 372.3 84.9" stroke-width="15.2" stroke-opacity=".05" />
+      <path d="M430.3 140.6A208 208 0 0 1 446.3 167.5" stroke-width="14.9" stroke-opacity=".05" />
+      <path d="M467.5 245.1A208 208 0 0 1 467.3 276.4" stroke-width="14.1" stroke-opacity=".05" />
+      <path d="M450.0 344.6A208 208 0 0 1 436.9 369.4" stroke-width="15.6" stroke-opacity=".05" />
+      <path d="M382.2 428.3A208 208 0 0 1 355.5 444.8" stroke-width="15.2" stroke-opacity=".05" />
+      <path d="M278.2 467.2A208 208 0 0 1 246.9 467.6" stroke-width="14.9" stroke-opacity=".05" />
+      <path d="M169.1 447.1A208 208 0 0 1 142.1 431.3" stroke-width="14.1" stroke-opacity=".05" />
+      <path d="M91.7 382.3A208 208 0 0 1 75.9 356.8" stroke-width="15.6" stroke-opacity=".05" />
+      <path d="M52.5 273.9A208 208 0 0 1 52.9 240.7" stroke-width="15.2" stroke-opacity=".05" />
+      <path d="M78.5 158.4A208 208 0 0 1 97.0 130.8" stroke-width="14.9" stroke-opacity=".05" />
+      <path d="M163.3 75.8A208 208 0 0 1 193.9 62.8" stroke-width="14.1" stroke-opacity=".05" />
+      </g>
+      <g>
+      <path d="M238.3 53.1A208 208 0 0 1 266.3 52.1" stroke-width="6.6" stroke-opacity="0.74" />
+      <path d="M263.0 52.0A208 208 0 0 1 294.2 54.8" stroke-width="6.7" stroke-opacity="0.79" />
+      <path d="M291.0 54.3A208 208 0 0 1 321.5 61.3" stroke-width="6.6" stroke-opacity="0.82" />
+      <path d="M318.4 60.4A208 208 0 0 1 347.7 71.4" stroke-width="6.4" stroke-opacity="0.82" />
+      <path d="M344.7 70.0A208 208 0 0 1 372.3 84.9" stroke-width="6.2" stroke-opacity="0.81" />
+      <path d="M369.5 83.2A208 208 0 0 1 394.8 101.6" stroke-width="6.0" stroke-opacity="0.78" />
+      <path d="M392.3 99.5A208 208 0 0 1 414.9 121.2" stroke-width="5.9" stroke-opacity="0.72" />
+      <path d="M412.7 118.8A208 208 0 0 1 432.2 143.3" stroke-width="5.9" stroke-opacity="0.65" />
+      <path d="M430.3 140.6A208 208 0 0 1 446.3 167.5" stroke-width="5.9" stroke-opacity="0.58" />
+      <path d="M444.8 164.6A208 208 0 0 1 457.1 193.4" stroke-width="5.9" stroke-opacity="0.51" />
+      <path d="M456.0 190.3A208 208 0 0 1 464.2 220.5" stroke-width="5.8" stroke-opacity="0.45" />
+      <path d="M463.6 217.3A208 208 0 0 1 467.7 248.4" stroke-width="5.5" stroke-opacity="0.40" />
+      <path d="M467.5 245.1A208 208 0 0 1 467.3 276.4" stroke-width="5.1" stroke-opacity="0.36" />
+      <path d="M467.6 273.2A208 208 0 0 1 463.3 304.2" stroke-width="4.5" stroke-opacity="0.34" />
+      <path d="M463.9 301.0A208 208 0 0 1 455.5 331.1" stroke-width="3.8" stroke-opacity="0.33" />
+      <path d="M450.0 344.6A208 208 0 0 1 436.9 369.4" stroke-width="6.6" stroke-opacity="0.74" />
+      <path d="M438.6 366.6A208 208 0 0 1 420.6 392.2" stroke-width="6.7" stroke-opacity="0.79" />
+      <path d="M422.6 389.7A208 208 0 0 1 401.3 412.6" stroke-width="6.6" stroke-opacity="0.82" />
+      <path d="M403.7 410.4A208 208 0 0 1 379.5 430.2" stroke-width="6.4" stroke-opacity="0.82" />
+      <path d="M382.2 428.3A208 208 0 0 1 355.5 444.8" stroke-width="6.2" stroke-opacity="0.81" />
+      <path d="M358.4 443.3A208 208 0 0 1 329.8 455.9" stroke-width="6.0" stroke-opacity="0.78" />
+      <path d="M332.8 454.8A208 208 0 0 1 302.8 463.6" stroke-width="5.9" stroke-opacity="0.72" />
+      <path d="M306.0 462.9A208 208 0 0 1 275.0 467.5" stroke-width="5.9" stroke-opacity="0.65" />
+      <path d="M278.2 467.2A208 208 0 0 1 246.9 467.6" stroke-width="5.9" stroke-opacity="0.58" />
+      <path d="M250.2 467.8A208 208 0 0 1 219.1 463.9" stroke-width="5.9" stroke-opacity="0.51" />
+      <path d="M222.3 464.6A208 208 0 0 1 192.1 456.6" stroke-width="5.8" stroke-opacity="0.45" />
+      <path d="M195.1 457.6A208 208 0 0 1 166.2 445.7" stroke-width="5.5" stroke-opacity="0.40" />
+      <path d="M169.1 447.1A208 208 0 0 1 142.1 431.3" stroke-width="5.1" stroke-opacity="0.36" />
+      <path d="M144.8 433.2A208 208 0 0 1 120.1 413.9" stroke-width="4.5" stroke-opacity="0.34" />
+      <path d="M122.5 416.1A208 208 0 0 1 100.7 393.7" stroke-width="3.8" stroke-opacity="0.33" />
+      <path d="M91.7 382.3A208 208 0 0 1 75.9 356.8" stroke-width="6.6" stroke-opacity="0.74" />
+      <path d="M77.4 359.7A208 208 0 0 1 63.9 329.3" stroke-width="6.7" stroke-opacity="0.79" />
+      <path d="M65.0 332.4A208 208 0 0 1 56.0 300.4" stroke-width="6.6" stroke-opacity="0.82" />
+      <path d="M56.6 303.6A208 208 0 0 1 52.3 270.6" stroke-width="6.4" stroke-opacity="0.82" />
+      <path d="M52.5 273.9A208 208 0 0 1 52.9 240.7" stroke-width="6.2" stroke-opacity="0.81" />
+      <path d="M52.6 243.9A208 208 0 0 1 57.8 211.1" stroke-width="6.0" stroke-opacity="0.78" />
+      <path d="M57.1 214.3A208 208 0 0 1 67.0 182.5" stroke-width="5.9" stroke-opacity="0.72" />
+      <path d="M65.8 185.6A208 208 0 0 1 80.1 155.6" stroke-width="5.9" stroke-opacity="0.65" />
+      <path d="M78.5 158.4A208 208 0 0 1 97.0 130.8" stroke-width="5.9" stroke-opacity="0.58" />
+      <path d="M95.0 133.4A208 208 0 0 1 117.3 108.7" stroke-width="5.9" stroke-opacity="0.51" />
+      <path d="M114.9 111.0A208 208 0 0 1 140.5 89.8" stroke-width="5.8" stroke-opacity="0.45" />
+      <path d="M137.8 91.7A208 208 0 0 1 166.2 74.3" stroke-width="5.5" stroke-opacity="0.40" />
+      <path d="M163.3 75.8A208 208 0 0 1 193.9 62.8" stroke-width="5.1" stroke-opacity="0.36" />
+      <path d="M190.8 63.8A208 208 0 0 1 222.9 55.3" stroke-width="4.5" stroke-opacity="0.34" />
+      <path d="M219.7 55.9A208 208 0 0 1 252.7 52.1" stroke-width="3.8" stroke-opacity="0.33" />
+      </g>
+
+      <path d="M350.1 208L429.7 162" stroke-width="4" stroke-opacity=".07" />
+      <path d="M350.1 208L429.7 162" stroke-width="1.8" stroke-opacity=".26" />
+      <path d="M260 364V456" stroke-width="4" stroke-opacity=".07" />
+      <path d="M260 364V456" stroke-width="1.8" stroke-opacity=".26" />
+      <path d="M169.9 208L90.3 162" stroke-width="4" stroke-opacity=".07" />
+      <path d="M169.9 208L90.3 162" stroke-width="1.8" stroke-opacity=".26" />
+    </g>
+
     <g class="sector" data-view="deploy" data-angle="-90">
-      <path d="M260 260 L78.13 155 A210 210 0 0 1 441.87 155 Z" />
-      <text x="260" y="131" dy="0">部署</text>
+      <path class="face" d="M260 260 L78.13 155 A210 210 0 0 1 441.87 155 Z" />
+      <text x="260" y="110">部署</text>
+      <path class="tick" d="M243 141H277" />
     </g>
     <g class="sector" data-view="manage" data-angle="30">
-      <path d="M260 260 L441.87 155 A210 210 0 0 1 260 470 Z" />
-      <text x="379" y="330" dy="8">管理</text>
+      <path class="face" d="M260 260 L441.87 155 A210 210 0 0 1 260 470 Z" />
+      <text x="390" y="332">管理</text>
+      <path class="tick" d="M373 363H407" />
     </g>
     <g class="sector" data-view="log" data-angle="150">
-      <path d="M260 260 L260 470 A210 210 0 0 1 78.13 365 Z" />
-      <text x="141" y="330" dy="8">日志</text>
+      <path class="face" d="M260 260 L260 470 A210 210 0 0 1 78.13 365 Z" />
+      <text x="130" y="332">日志</text>
+      <path class="tick" d="M113 363H147" />
     </g>
+
     <g class="hub" id="hub">
-      <circle class="hit" cx="260" cy="260" r="96" />
-      <circle class="mark" cx="260" cy="260" r="42" />
-      <circle class="dot" cx="260" cy="260" r="5" />
+      <circle class="hit" cx="260" cy="260" r="92" />
+      <text class="name" x="260" y="256">JKPanel</text>
+      <text class="ver" x="260" y="276" id="hubVer">v1.0.2</text>
     </g>
   </svg>
 </div>
@@ -383,10 +540,6 @@
     <div class="pane on" id="paneDeploy">
       <div class="ph">
         <h2>部署</h2>
-        <div class="ph-r">
-          <i class="dot" id="dLogin"></i><span id="tLogin">未登录</span>
-          <span class="sep">·</span><span>v<span id="tVer">—</span></span>
-        </div>
       </div>
 
       <div class="grp">
@@ -533,6 +686,19 @@ let view = null;
   addEventListener('pointerdown', (e) => inkRipple(e.clientX, e.clientY, 0.8), { passive: true });
 })();
 
+function setVer(v) {
+  const a = $('tVer'), b = $('sVer');
+  const t = v || '—';
+  if (a) a.textContent = t;
+  if (b) b.textContent = t;
+}
+
+function setLogin(txt) {
+  const a = $('tLogin'), b = $('sLogin');
+  if (a) a.textContent = txt;
+  if (b) b.textContent = txt;
+}
+
 /* -------------------------------- 转盘 --------------------------------- */
 
 const ANGLES = { deploy: -90, manage: 30, log: 150 };
@@ -555,7 +721,9 @@ function setView(v) {
   view = v;
   managing = v === 'manage';
   $('wheel').classList.toggle('docked', !!v);
+  document.body.classList.toggle('docked', !!v);
   document.querySelectorAll('.sector').forEach((s) => s.classList.toggle('on', s.dataset.view === v));
+  document.querySelectorAll('#docknav b').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
   $('panel').classList.toggle('on', !!v);
   document.querySelectorAll('.pane').forEach((p) => p.classList.remove('on'));
   if (v) {
@@ -577,6 +745,13 @@ $('hub').addEventListener('click', (e) => {
   e.stopPropagation();
   inkRipple(e.clientX, e.clientY, 0.7);
   setView(null);
+});
+
+document.querySelectorAll('#docknav b').forEach((b) => {
+  b.addEventListener('click', (e) => {
+    inkRipple(e.clientX, e.clientY, 0.85);
+    setView(b.dataset.view);
+  });
 });
 
 addEventListener('resize', layoutWheel, { passive: true });
@@ -663,7 +838,9 @@ document.addEventListener('pointerdown', (e) => {
 async function boot() {
   try {
     const h = await (await fetch('/api/health')).json();
-    $('tVer').textContent = h.version || '—';
+    setVer(h.version);
+    const hv = $('hubVer');
+    if (hv && h.version) hv.textContent = 'v' + h.version;
     scriptMeta = h.script;
     if (!h.browser) { $('btnLogin').disabled = true; $('btnLogin').textContent = '缺少浏览器'; }
   } catch {}
@@ -745,14 +922,14 @@ async function trySession() {
   try {
     const s = await (await fetch('/api/session')).json();
     if (s.loggedIn) { session = s; applySession(); return true; }
-    $('tLogin').textContent = '未登录';
+    setLogin('未登录');
   } catch {}
   return false;
 }
 
 function applySession() {
   setDot('dLogin', 'ok');
-  $('tLogin').textContent = (session.accounts[0] && session.accounts[0].name) || '已登录';
+  setLogin((session.accounts[0] && session.accounts[0].name) || '已登录');
   $('btnLogin').textContent = '重新登录';
   fillAccounts();
 }

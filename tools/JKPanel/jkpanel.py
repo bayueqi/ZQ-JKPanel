@@ -25,7 +25,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP = "JKPanel"
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("PORT", "8790"))
 DEBUG_PORT = int(os.environ.get("DEBUG_PORT", "9333"))
