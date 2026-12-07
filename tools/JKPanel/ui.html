@@ -417,7 +417,7 @@
 
 <div class="brandbar" id="brandbar">
   <span class="b1">JKPanel</span>
-  <span><span id="sLogin">未登录</span><span class="sep">·</span>v<span id="sVer">1.0.2</span></span>
+  <span><span id="sLogin">未登录</span><span class="sep">·</span>v<span id="sVer">1.0.3</span></span>
 </div>
 
 <div class="docknav" id="docknav">
@@ -529,7 +529,7 @@
     <g class="hub" id="hub">
       <circle class="hit" cx="260" cy="260" r="92" />
       <text class="name" x="260" y="256">JKPanel</text>
-      <text class="ver" x="260" y="276" id="hubVer">v1.0.2</text>
+      <text class="ver" x="260" y="276" id="hubVer">v1.0.3</text>
     </g>
   </svg>
 </div>
@@ -545,11 +545,11 @@
       <div class="grp">
         <div class="fld">
           <label>账号</label>
-          <select id="selAccount" disabled><option>登录后读取</option></select>
+          <select id="selAccount" disabled><option value="">—</option></select>
         </div>
         <div class="fld">
           <label>域名</label>
-          <select id="selZone" disabled><option>—</option></select>
+          <select id="selZone" disabled><option value="">—</option></select>
         </div>
         <button class="btn" id="btnLogin">登录</button>
       </div>
@@ -597,7 +597,7 @@
       <div class="ph">
         <h2>管理</h2>
         <div class="ph-r">
-          <select id="selAccount2" style="width:150px" disabled><option>登录后读取</option></select>
+          <select id="selAccount2" style="width:150px" disabled><option value="">—</option></select>
           <button class="btn sm" id="btnReload">刷新</button>
         </div>
       </div>
@@ -922,7 +922,9 @@ async function trySession() {
   try {
     const s = await (await fetch('/api/session')).json();
     if (s.loggedIn) { session = s; applySession(); return true; }
+    session = null;
     setLogin('未登录');
+    checkReady();
   } catch {}
   return false;
 }
@@ -1011,7 +1013,9 @@ document.querySelectorAll('input[name="target"]').forEach((el) => el.addEventLis
 $('inHost').addEventListener('input', checkReady);
 
 function checkReady() {
-  const ok = $('selAccount').value && $('selZone').value && (target() === 'pages' || $('inHost').value.trim());
+  const logged = !!(session && session.loggedIn);
+  const ok = logged && $('selAccount').value && $('selZone').value
+    && (target() === 'pages' || $('inHost').value.trim());
   $('btnDeploy').disabled = !ok;
 }
 
@@ -1051,7 +1055,7 @@ $('btnDeploy').onclick = async (ev) => {
   } catch (e) {
     showResult({ ok: false, error: e.message });
   } finally {
-    $('btnDeploy').disabled = false;
+    checkReady();
     $('deployState').textContent = '';
     stopPoll();
   }
