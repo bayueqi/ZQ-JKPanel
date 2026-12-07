@@ -574,6 +574,24 @@ class ApiError(Exception):
 
 
 def cf_api(token: str, method: str, path: str, body=None, form=None, timeout=90):
+    """调用 Cloudflare API。
+
+    新建的 Token 有 1~3 秒边缘传播延迟，这段时间 verify 可能已经通过，
+    但业务接口仍返回 401 / code 10000，所以统一在这里退避重试。
+    """
+    delay = 0.8
+    for attempt in range(4):
+        try:
+            return _cf_api(token, method, path, body, form, timeout)
+        except ApiError as e:
+            if (e.status == 401 or e.code == 10000) and attempt < 3:
+                time.sleep(delay)
+                delay = min(delay * 1.7, 3.0)
+                continue
+            raise
+
+
+def _cf_api(token: str, method: str, path: str, body=None, form=None, timeout=90):
     url = CF_API + path
     headers = {"Authorization": "Bearer " + token, "User-Agent": "JKPanel/%s" % VERSION}
     data = None
@@ -614,15 +632,7 @@ def cf_api(token: str, method: str, path: str, body=None, form=None, timeout=90)
 
 
 def cf_api_retry(token, method, path, body=None, form=None):
-    """新建 Token 有 1~3 秒边缘传播延迟，401 时重试。"""
-    for i in range(5):
-        try:
-            return cf_api(token, method, path, body, form)
-        except ApiError as e:
-            if (e.status == 401 or e.code == 10000) and i < 4:
-                time.sleep(1)
-                continue
-            raise
+    return cf_api(token, method, path, body, form)
 
 
 def multipart(fields: dict, files: dict):
@@ -664,10 +674,12 @@ def create_token(account_id: str, zone_id: str, target: str, need_dns: bool) -> 
 
     if target == "pages":
         need = [["pages write", "pages edit"], ["workers kv storage write", "workers kv storage edit"], ["zone read"]]
-        if need_dns:
-            need.append(["dns write", "dns edit"])
     else:
         need = [["workers scripts write", "workers scripts edit"], ["workers kv storage write", "workers kv storage edit"], ["zone read"]]
+
+    # 绑定自定义域名要落在所选 Zone 的 DNS 上，Workers 与 Pages 都需要
+    if need_dns:
+        need.append(["dns write", "dns edit"])
 
     picked = []
     for names in need:
@@ -760,7 +772,8 @@ def deploy(opts: dict) -> dict:
     zone_id = opts["zoneId"]
     hostname = (opts.get("hostname") or "").strip().lower()
     name = (opts.get("scriptName") or "jkpanel").strip()
-    password = opts.get("password") or ""
+    # 部署阶段不再写面板密码，沿用 _worker.js 的默认值；需要时在「管理」里改
+    password = ""
     manual = opts.get("manualToken") or ""
     need_domain = bool(hostname)
 
@@ -874,16 +887,43 @@ def ensure_pages_project(token, account_id, project_name, ns_id, password) -> di
         else:
             raise
 
-    cfg = ((project or {}).get("deployment_configs") or {}).get("production") or {}
-    cfg = clean_pages_config(cfg)
-    cfg["compatibility_date"] = time.strftime("%Y-%m-%d")
-    cfg["kv_namespaces"] = {"JKPanel": {"namespace_id": ns_id}}
-    if password:
-        cfg.setdefault("env_vars", {})["PASSWORD"] = {"value": password}
-
-    cf_api(token, "PATCH", "/accounts/%s/pages/projects/%s" % (account_id, name), {"deployment_configs": {"production": cfg}})
-    log("ok", "已写入项目绑定：KV%s" % ("、密码" if password else ""))
+    cf_api(token, "PATCH", "/accounts/%s/pages/projects/%s" % (account_id, name),
+           {"deployment_configs": pages_configs(project, ns_id, password)})
+    log("ok", "已写入项目绑定：KV")
     return {"name": name, "subdomain": (project or {}).get("subdomain") or (name + ".pages.dev")}
+
+
+def pages_configs(project, ns_id=None, password=None) -> dict:
+    """production 与 preview 两份配置都要写，且 KV 绑定的 fail_open 必须一致。
+
+    Pages 接口的校验是：同一个 KV 绑定在两个环境里的 fail_open 值相同。
+    只提交 production 时 preview 仍是空配置，会直接报
+    "You must set the 'fail_open' property value equal for production and preview environments."
+    """
+    dep = (project or {}).get("deployment_configs") or {}
+    today = time.strftime("%Y-%m-%d")
+    prod = clean_pages_config(dep.get("production") or {})
+    prev = clean_pages_config(dep.get("preview") or {})
+
+    # 两个环境取并集后写同一份绑定，连 fail_open 也补齐，避免再被校验拦下
+    kv = dict(prev.get("kv_namespaces") or {})
+    kv.update(prod.get("kv_namespaces") or {})
+    for k, v in list(kv.items()):
+        if isinstance(v, dict) and "fail_open" not in v:
+            kv[k] = dict(v, fail_open=False)
+    nid = ns_id or (kv.get("JKPanel") or {}).get("namespace_id")
+    if nid:
+        kv["JKPanel"] = {"namespace_id": nid, "fail_open": False}
+
+    out = {}
+    for env, cfg in (("production", prod), ("preview", prev)):
+        cfg["compatibility_date"] = today
+        if kv:
+            cfg["kv_namespaces"] = dict(kv)
+        if password:
+            cfg.setdefault("env_vars", {})["PASSWORD"] = {"value": password}
+        out[env] = cfg
+    return out
 
 
 def clean_pages_config(cfg: dict) -> dict:
@@ -1094,11 +1134,8 @@ def refresh_deploy(body: dict) -> dict:
     try:
         if target == "pages":
             project = cf_api(token, "GET", "/accounts/%s/pages/projects/%s" % (account_id, name))
-            cfg = clean_pages_config(((project or {}).get("deployment_configs") or {}).get("production") or {})
-            if password:
-                cfg.setdefault("env_vars", {})["PASSWORD"] = {"value": password}
             cf_api(token, "PATCH", "/accounts/%s/pages/projects/%s" % (account_id, name),
-                   {"deployment_configs": {"production": cfg}})
+                   {"deployment_configs": pages_configs(project, None, password)})
             upload_pages(token, account_id, name, script["buf"])
             log("ok", "已更新 Pages 项目 %s" % name)
         else:

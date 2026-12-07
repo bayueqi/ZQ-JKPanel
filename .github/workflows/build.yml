@@ -26,15 +26,35 @@ jobs:
       - name: Install PyInstaller
         run: python -m pip install --upgrade pip pyinstaller
 
+      # UPX 只压 DLL 段，能把解释器与 OpenSSL 的体积压掉三成左右
+      - name: Fetch UPX
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://github.com/upx/upx/releases/download/v4.2.4/upx-4.2.4-win64.zip' -OutFile upx.zip -UseBasicParsing
+          Expand-Archive upx.zip -DestinationPath . -Force
+          "UPX_DIR=$PWD\upx-4.2.4-win64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Build
         working-directory: tools/JKPanel
-        run: >
-          pyinstaller
-          --noconfirm --clean --onefile --windowed
-          --name JKPanel
-          --icon icon/JKPanel.ico
-          --add-data "ui.html;."
-          jkpanel.py
+        shell: pwsh
+        run: |
+          $skip = @(
+            'tkinter','unittest','pydoc','doctest','pdb','sqlite3','argparse','asyncio',
+            'concurrent','multiprocessing','decimal','statistics','fractions','csv','xmlrpc',
+            'lib2to3','setuptools','pkg_resources','distutils','pip','difflib','bz2','lzma',
+            'test','idlelib','turtledemo'
+          )
+          $a = @(
+            '--noconfirm','--clean','--onefile','--windowed',
+            '--name','JKPanel',
+            '--icon','icon/JKPanel.ico',
+            '--add-data','ui.html;.',
+            '--optimize','2',
+            '--upx-dir',$env:UPX_DIR,
+            'jkpanel.py'
+          )
+          foreach ($m in $skip) { $a += @('--exclude-module', $m) }
+          pyinstaller @a
 
       - name: Show size
         working-directory: tools/JKPanel

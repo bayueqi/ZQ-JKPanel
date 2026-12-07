@@ -110,7 +110,10 @@
 cd tools/JKPanel
 pyinstaller --noconfirm --clean --onefile --windowed \
   --name JKPanel --icon icon/JKPanel.ico \
-  --add-data "ui.html;." jkpanel.py
+  --add-data "ui.html;." --optimize 2 \
+  --upx-dir .tools/upx \
+  --exclude-module tkinter --exclude-module unittest \
+  jkpanel.py
 ```
 
-输出在 `tools/JKPanel/dist/JKPanel.exe`。程序只依赖 Python 标准库，无第三方运行时依赖。
+输出在 `tools/JKPanel/dist/JKPanel.exe`，约 6.6 MB。完整参数（全部排除项与 UPX 版本）以 `.github/workflows/build.yml` 为准；不提供 `--upx-dir` 时产物约 9 MB。程序只依赖 Python 标准库，无第三方运行时依赖。

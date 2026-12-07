@@ -19,6 +19,7 @@ tools/JKPanel/data/
 tools/JKPanel/build/
 tools/JKPanel/dist/
 tools/JKPanel/.venv/
+tools/JKPanel/.tools/
 tools/JKPanel/.browser-profile/
 tools/JKPanel/.ui*.png
 tools/JKPanel/*.png

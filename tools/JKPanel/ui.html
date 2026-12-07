@@ -541,10 +541,6 @@
           <div class="fld"><input id="inHost" placeholder="jk.example.com" spellcheck="false" /></div>
         </div>
         <div class="row">
-          <label>面板密码</label>
-          <div class="fld"><input id="inPass" placeholder="admin" spellcheck="false" /></div>
-        </div>
-        <div class="row">
           <label>Token</label>
           <div class="fld"><input id="inToken" placeholder="留空则自动创建" spellcheck="false" /></div>
         </div>
@@ -989,7 +985,6 @@ $('btnDeploy').onclick = async (ev) => {
     zoneId: $('selZone').value,
     hostname: $('inHost').value.trim(),
     scriptName: $('inName').value.trim() || 'jkpanel',
-    password: $('inPass').value,
     manualToken: $('inToken').value.trim(),
     refreshScript: hasUpdate,
   };
@@ -1061,7 +1056,7 @@ function showResult(j) {
   const onPagesDev = /\.pages\.dev$/i.test(j.url || '');
   tip.textContent = onPagesDev
     ? 'pages.dev 默认域，gRPC 节点不可用。可在管理页挂域名。'
-    : '首次访问用面板密码登录。gRPC 需到域名「网络」页手动开启。';
+    : '首次访问用 admin 登录，可在管理页改密码。gRPC 需到域名「网络」页手动开启。';
   box.append(head, row, tip);
 }
 
