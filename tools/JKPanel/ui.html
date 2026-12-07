@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%232563eb%22%2F%3E%3Cstop%20offset%3D%22.55%22%20stop-color%3D%22%233b82f6%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%237c3aed%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22url(%23g)%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2241%22%20text-anchor%3D%22middle%22%20font-family%3D%22Segoe%20UI%2CArial%22%20font-size%3D%2225%22%20font-weight%3D%22800%22%20fill%3D%22%23fff%22%3EJK%3C%2Ftext%3E%3C%2Fsvg%3E" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20256%20256%22%20width=%22256%22%20height=%22256%22%3E%3Cdefs%3E%3CradialGradient%20id=%22paper%22%20cx=%2236%25%22%20cy=%2228%25%22%20r=%2282%25%22%3E%3Cstop%20offset=%220%22%20stop-color=%22%23fefbf4%22%20/%3E%3Cstop%20offset=%22.58%22%20stop-color=%22%23f6f1e4%22%20/%3E%3Cstop%20offset=%221%22%20stop-color=%22%23e7e0cc%22%20/%3E%3C/radialGradient%3E%3Cfilter%20id=%22ink%22%20x=%22-16%25%22%20y=%22-16%25%22%20width=%22132%25%22%20height=%22132%25%22%3E%3CfeTurbulence%20type=%22fractalNoise%22%20baseFrequency=%220.048%22%20numOctaves=%223%22%20seed=%2213%22%20result=%22n%22%20/%3E%3CfeDisplacementMap%20in=%22SourceGraphic%22%20in2=%22n%22%20scale=%223.6%22%20xChannelSelector=%22R%22%20yChannelSelector=%22G%22%20/%3E%3C/filter%3E%3Cfilter%20id=%22bleed%22%20x=%22-24%25%22%20y=%22-24%25%22%20width=%22148%25%22%20height=%22148%25%22%3E%3CfeGaussianBlur%20stdDeviation=%223%22%20/%3E%3C/filter%3E%3C/defs%3E%3Ccircle%20cx=%22128%22%20cy=%22128%22%20r=%22121%22%20fill=%22url(%23paper)%22%20/%3E%3Cg%20filter=%22url(%23ink)%22%20fill=%22none%22%20stroke-linecap=%22round%22%3E%3Cpath%20d=%22M53.4%2039.1A116%20116%200%201%201%2033.0%20194.6%22%20stroke=%22%2317160f%22%20stroke-width=%2215%22%20stroke-opacity=%22.12%22%20filter=%22url(%23bleed)%22%20/%3E%3Cpath%20d=%22M53.4%2039.1A116%20116%200%201%201%2033.0%20194.6%22%20stroke=%22%2316150e%22%20stroke-width=%227.2%22%20stroke-opacity=%22.88%22%20/%3E%3Cpath%20d=%22M128%2012A116%20116%200%200%201%20238.6%20161%22%20stroke=%22%2316150e%22%20stroke-width=%229.4%22%20stroke-opacity=%22.55%22%20/%3E%3Cpath%20d=%22M216.9%2053.4A116%20116%200%200%201%20232.4%20176%22%20stroke=%22%2316150e%22%20stroke-width=%222.8%22%20stroke-opacity=%22.6%22%20/%3E%3C/g%3E%3Ctext%20x=%22128%22%20y=%22159%22%20text-anchor=%22middle%22%20font-family=%22Georgia,%20'Times%20New%20Roman',%20'Songti%20SC',%20serif%22%0A%20%20%20%20%20%20%20%20font-size=%2292%22%20letter-spacing=%22-2%22%20fill=%22%2317160f%22%3EJK%3C/text%3E%3Crect%20x=%22104%22%20y=%22184%22%20width=%2248%22%20height=%226.5%22%20rx=%223%22%20fill=%22%23a6402a%22%20/%3E%3C/svg%3E">
 <title>JKPanel</title>
 <style>
   :root {
@@ -98,22 +98,18 @@
     fill: #24221a;
     opacity: .82;
     text-anchor: middle;
-    transition: fill .24s ease, opacity .24s ease, font-size .3s var(--ease);
+    transform-box: view-box;
+    transform: rotate(var(--nrot, 0deg));
+    transition: fill .24s ease, opacity .24s ease, font-size .3s var(--ease),
+                transform .68s cubic-bezier(.2,.72,.14,1);
     pointer-events: none;
   }
   .sector:hover text { fill: #15140f; opacity: .96; }
   .sector.on text { fill: #a6402a; opacity: 1; font-size: 30px; }
 
-  .sector .tick {
-    fill: none; stroke: #a6402a; stroke-width: 2.2; stroke-linecap: round;
-    opacity: 0; transition: opacity .3s ease;
-  }
-  .sector.on .tick { opacity: .8; }
-
-  .wheel.docked .sector text,
-  .wheel.docked .sector .tick { opacity: 0; }
-  .wheel.docked .sector.on .face { fill: rgba(166,64,42,.115); }
-  .wheel.docked .hub { opacity: 0; }
+  .wheel.docked .sector text { opacity: .95; font-size: 30px; }
+  .wheel.docked .sector.on .face { fill: rgba(166,64,42,.13); }
+  .wheel.docked .hub { opacity: 0; pointer-events: none; }
 
   .hub { cursor: pointer; }
   .hub .hit { fill: transparent; }
@@ -144,32 +140,12 @@
   .brandbar .b1 { font-family: var(--kai); font-size: 14px; letter-spacing: .3em; color: var(--ink-2); }
   .brandbar .sep { opacity: .45; margin: 0 7px; }
 
-  .docknav {
-    position: fixed; left: 208px; top: 50%;
-    transform: translate3d(-10px, -50%, 0);
-    opacity: 0; pointer-events: none; z-index: 5;
-    transition: opacity .3s ease .14s, transform .52s var(--ease) .1s;
-  }
-  body.docked .docknav { opacity: 1; transform: translate3d(0, -50%, 0); pointer-events: auto; }
-  .docknav b {
-    display: block; position: relative; padding: 9px 0 9px 16px;
-    font-family: var(--kai); font-weight: 400; font-size: 16px;
-    letter-spacing: .24em; color: var(--ink-3); cursor: pointer;
-    transition: color .26s ease;
-  }
-  .docknav b::before {
-    content: ""; position: absolute; left: 0; top: 50%; width: 2px; height: 0;
-    background: var(--cinnabar); transform: translateY(-50%);
-    transition: height .34s var(--ease);
-  }
-  .docknav b:hover { color: var(--ink-2); }
-  .docknav b.on { color: var(--cinnabar); }
-  .docknav b.on::before { height: 20px; }
+
 
   /* ------------------------------ 内容区 ------------------------------ */
 
   .panel {
-    position: fixed; top: 0; right: 0; bottom: 0; left: 322px;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 332px;
     padding: 46px 64px 0 44px;
     overflow-y: auto; overflow-x: hidden;
     opacity: 0;
@@ -368,7 +344,6 @@
   ::-webkit-scrollbar-track { background: transparent; }
 
   @media (max-width: 900px) {
-    .panel { left: 128px; padding: 30px 26px 0 22px; }
     .grp { grid-template-columns: 1fr; gap: 16px; }
     .row { grid-template-columns: 1fr; gap: 2px; }
     .row > label { padding-bottom: 0; }
@@ -377,9 +352,7 @@
 
   @media (max-width: 900px) {
     .brandbar { left: 22px; right: 22px; top: 18px; }
-    .docknav { left: 168px; }
-    .docknav b { font-size: 15px; padding: 7px 0 7px 13px; }
-    .panel { left: 264px; padding: 40px 24px 0 14px; }
+    .panel { left: 208px; padding: 46px 22px 0 8px; }
   }
 </style>
 </head>
@@ -417,14 +390,10 @@
 
 <div class="brandbar" id="brandbar">
   <span class="b1">JKPanel</span>
-  <span><span id="sLogin">未登录</span><span class="sep">·</span>v<span id="sVer">1.0.3</span></span>
+  <span><span id="sLogin">未登录</span><span class="sep">·</span>v<span id="sVer">1.0.4</span></span>
 </div>
 
-<div class="docknav" id="docknav">
-  <b data-view="deploy">部署</b>
-  <b data-view="manage">管理</b>
-  <b data-view="log">日志</b>
-</div>
+
 
 <div class="wheel" id="wheel">
   <div class="disc"></div>
@@ -512,26 +481,25 @@
 
     <g class="sector" data-view="deploy" data-angle="-90">
       <path class="face" d="M260 260 L78.13 155 A210 210 0 0 1 441.87 155 Z" />
-      <text x="260" y="110">部署</text>
-      <path class="tick" d="M243 141H277" />
+      <text x="260" y="110" style="transform-origin:260px 110px">部署</text>
     </g>
     <g class="sector" data-view="manage" data-angle="30">
       <path class="face" d="M260 260 L441.87 155 A210 210 0 0 1 260 470 Z" />
-      <text x="390" y="332">管理</text>
-      <path class="tick" d="M373 363H407" />
+      <text x="390" y="335" style="transform-origin:390px 335px">管理</text>
     </g>
     <g class="sector" data-view="log" data-angle="150">
-      <path class="face" d="M260 260 L260 470 A210 210 0 0 1 78.13 365 Z" />
-      <text x="130" y="332">日志</text>
-      <path class="tick" d="M113 363H147" />
+      <path class="face" d="M260 260 L260 470 A210 210 0 0 1 78.13 155 Z" />
+      <text x="130" y="335" style="transform-origin:130px 335px">日志</text>
     </g>
 
     <g class="hub" id="hub">
       <circle class="hit" cx="260" cy="260" r="92" />
       <text class="name" x="260" y="256">JKPanel</text>
-      <text class="ver" x="260" y="276" id="hubVer">v1.0.3</text>
+      <text class="ver" x="260" y="276" id="hubVer">v1.0.4</text>
     </g>
   </svg>
+
+
 </div>
 
 <div class="panel" id="panel">
@@ -707,11 +675,12 @@ function layoutWheel() {
   const wh = $('wheel');
   const size = wh.offsetWidth || 520;
   const narrow = innerWidth < 900;
-  const dockSize = narrow ? 104 : 168;
+  const dockSize = narrow ? 172 : 264;
   const s = view ? dockSize / size : 1;
-  const cx = view ? (narrow ? 60 + dockSize / 2 : 44 + dockSize / 2) : innerWidth / 2;
+  const cx = view ? (narrow ? 16 + dockSize / 2 : 34 + dockSize / 2) : innerWidth / 2;
   const dx = cx - innerWidth / 2;
-  const rot = view ? 180 - ANGLES[view] : 0;
+  const rot = view ? -ANGLES[view] : 0;
+  wh.style.setProperty('--nrot', (view ? -rot : 0) + 'deg');
   wh.style.transform =
     'translate(-50%, -50%) translate(' + dx.toFixed(1) + 'px, 0) rotate(' + rot + 'deg) scale(' + s.toFixed(4) + ')';
 }
@@ -723,7 +692,6 @@ function setView(v) {
   $('wheel').classList.toggle('docked', !!v);
   document.body.classList.toggle('docked', !!v);
   document.querySelectorAll('.sector').forEach((s) => s.classList.toggle('on', s.dataset.view === v));
-  document.querySelectorAll('#docknav b').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
   $('panel').classList.toggle('on', !!v);
   document.querySelectorAll('.pane').forEach((p) => p.classList.remove('on'));
   if (v) {
@@ -745,13 +713,6 @@ $('hub').addEventListener('click', (e) => {
   e.stopPropagation();
   inkRipple(e.clientX, e.clientY, 0.7);
   setView(null);
-});
-
-document.querySelectorAll('#docknav b').forEach((b) => {
-  b.addEventListener('click', (e) => {
-    inkRipple(e.clientX, e.clientY, 0.85);
-    setView(b.dataset.view);
-  });
 });
 
 addEventListener('resize', layoutWheel, { passive: true });

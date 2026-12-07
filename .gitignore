@@ -28,6 +28,8 @@ tools/JKPanel/打包.bat
 tools/JKPanel/launcher.py
 tools/JKPanel/server.js
 tools/JKPanel/icon/make_icon.py
+tools/JKPanel/icon/make_ico.py
+tools/JKPanel/icon/*.png
 
 # 旧目录残留
 tools/oneclick/

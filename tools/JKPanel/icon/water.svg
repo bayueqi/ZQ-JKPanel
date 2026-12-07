@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="paper" cx="36%" cy="28%" r="82%">
+      <stop offset="0" stop-color="#fefbf4" />
+      <stop offset=".58" stop-color="#f6f1e4" />
+      <stop offset="1" stop-color="#e7e0cc" />
+    </radialGradient>
+    <filter id="ink" x="-16%" y="-16%" width="132%" height="132%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.048" numOctaves="3" seed="13" result="n" />
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.6" xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+    <filter id="bleed" x="-24%" y="-24%" width="148%" height="148%">
+      <feGaussianBlur stdDeviation="3" />
+    </filter>
+  </defs>
+
+  <circle cx="128" cy="128" r="121" fill="url(#paper)" />
+
+  <g filter="url(#ink)" fill="none" stroke-linecap="round">
+    <path d="M53.4 39.1A116 116 0 1 1 33.0 194.6" stroke="#17160f" stroke-width="15" stroke-opacity=".12" filter="url(#bleed)" />
+    <path d="M53.4 39.1A116 116 0 1 1 33.0 194.6" stroke="#16150e" stroke-width="7.2" stroke-opacity=".88" />
+    <path d="M128 12A116 116 0 0 1 238.6 161" stroke="#16150e" stroke-width="9.4" stroke-opacity=".55" />
+    <path d="M216.9 53.4A116 116 0 0 1 232.4 176" stroke="#16150e" stroke-width="2.8" stroke-opacity=".6" />
+  </g>
+
+  <text x="128" y="159" text-anchor="middle" font-family="Georgia, 'Times New Roman', 'Songti SC', serif"
+        font-size="92" letter-spacing="-2" fill="#17160f">JK</text>
+
+  <rect x="104" y="184" width="48" height="6.5" rx="3" fill="#a6402a" />
+</svg>
