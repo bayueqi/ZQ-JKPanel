@@ -23,27 +23,27 @@
 
 `tools/JKPanel` 是配套的一键部署工具，由 GitHub Actions 在 `windows-latest` 上打包成单个 exe，运行机器不需要 Node、Python 或 wrangler。
 
-1. 打开 [Releases](../../releases) 下载最新版本的 `JKPanel.exe`；也可以从 Actions 里 `JKPanel-windows-x64` artifact 取
-2. 把 exe 放进一个独立目录，双击运行。程序在 `127.0.0.1:8790` 启动本地服务，并自动打开页面
-3. 点「登录 Cloudflare」。工具会拉起一个新的浏览器窗口（复用系统 Edge 或 Chrome，配置隔离在工具目录内），登录、验证码、二次验证都在该窗口里手动完成，密码不经过工具
-4. 回到工具页面，在转盘上点「部署」，依次选择账号、域名、部署方式
-5. 点「开始部署」，过程与日志在「日志」扇区，结束后给出可访问地址
+1. 打开 [Releases](../../releases) 下载最新版本的 `JKPanel.exe`；也可从 Actions 的 `JKPanel-windows-x64` artifact 获取
+2. 将 exe 置于独立目录后双击运行。程序在 `127.0.0.1:8790` 启动本地服务，并自动打开页面
+3. 点击「登录 Cloudflare」。工具启动独立浏览器窗口（复用系统 Edge 或 Chrome，配置隔离在工具目录内），登录、验证码与二次验证均在该窗口内完成，账号密码不经过工具
+4. 返回工具页面，在转盘上点击「部署」，依次选择账号、域名与部署方式
+5. 点击「开始部署」，过程与日志显示在「日志」扇区，结束后给出可访问地址
 
 两种方式的区别：
 
 | 方式 | 域名 | 说明 |
 |---|---|---|
 | Workers | 必须绑定自定义域名 | Worker 的 `workers.dev` 默认域名不能用于节点 |
-| Pages | 可用 `<项目名>.pages.dev` | 不绑域名也能直接访问，适合先跑通链路 |
+| Pages | 可用 `<项目名>.pages.dev` | 不绑域名也能直接访问，适合先验证链路 |
 
-鉴权走面板自身的接口创建临时 API Token（仅 `Workers Scripts`、`Workers KV`、`Pages`、`Zone`、`DNS` 权限），用完立即撤销，不在磁盘上留长期凭据。
+鉴权通过面板自身的接口创建临时 API Token（仅 `Workers Scripts`、`Workers KV`、`Pages`、`Zone`、`DNS` 权限），用完立即撤销，不在磁盘上保留长期凭据。
 
 工具行为：
 
 - 数据保存在 exe 同级的 `data/` 目录：浏览器登录态、`_worker.js` 缓存、部署记录。目录不可写时退回 `%LOCALAPPDATA%\JKPanel\data`
-- 「管理」只列 Worker 与 Pages 两类资源，识别依据是资源设置里存在名为 `JKPanel` 的 KV 绑定；本地部署记录与名称前缀只作兜底，资源改名后仍能识别
-- 支持改绑域名、改面板密码、删除资源，删除立即生效
-- 部署页底部的「检查更新」比对 `_worker.js` 的 sha256，与仓库主线一致时不重复下载
+- 「管理」只列 Worker 与 Pages 两类资源，识别依据是资源设置中是否含名为 `JKPanel` 的 KV 绑定；本地部署记录与名称前缀仅作兜底，资源改名后仍可识别
+- 支持改绑域名、删除资源，删除立即生效
+- 部署页的「检查更新」比对 `_worker.js` 的 sha256，与仓库主线一致时不重复下载
 
 > exe 未做代码签名，首次运行时可能被 SmartScreen 拦截，点「更多信息」→「仍要运行」即可。
 
@@ -75,7 +75,7 @@
 
 | 配置项 | 说明 |
 |---|---|
-| 密码 | 面板登录凭据，默认 `admin`，部署后应立即修改 |
+| 密码 | 面板登录凭据，未设置时使用默认值 `admin`，部署后应立即修改 |
 | UUID | 节点凭据，同时作为订阅地址的鉴权参数。首次部署自动随机生成，可在面板重新生成 |
 | 协议类型 | VLESS / Trojan，至少选择一项 |
 | 传输类型 | WebSocket / XHTTP / gRPC，至少选择一项，可多选。节点名格式 `协议-传输 备注`，协议取 `V` 或 `T`，传输取 `W` / `X` / `G`，例如 `V-G 香港`。XHTTP 要求 mihomo 1.19.22 以上或新版 Xray；gRPC 要求 Worker 部署在 Cloudflare 并开启 gRPC（网络 → gRPC）。Sing-Box 订阅不含 XHTTP，Surge / Loon / Quantumult X 订阅仅含 WebSocket |
@@ -100,7 +100,7 @@
 
 推送到 `main` 或打 `v*` 标签时，`.github/workflows/build.yml` 自动执行：
 
-- 在 `windows-latest` 上安装 Python 3.12 与 PyInstaller
+- 在 `windows-latest` 上安装 Python 3.13 与 PyInstaller
 - 单文件打包 `tools/JKPanel/jkpanel.py`，内嵌 `ui.html`，图标取 `tools/JKPanel/icon/JKPanel.ico`
 - 产物上传为 `JKPanel-windows-x64` artifact；标签构建额外发布到 Releases
 
@@ -116,4 +116,4 @@ pyinstaller --noconfirm --clean --onefile --windowed \
   jkpanel.py
 ```
 
-输出在 `tools/JKPanel/dist/JKPanel.exe`，约 6.6 MB。完整参数（全部排除项与 UPX 版本）以 `.github/workflows/build.yml` 为准；不提供 `--upx-dir` 时产物约 9 MB。程序只依赖 Python 标准库，无第三方运行时依赖。
+输出在 `tools/JKPanel/dist/JKPanel.exe`，约 7.3 MB。完整参数（全部排除项与 UPX 版本）以 `.github/workflows/build.yml` 为准；不提供 `--upx-dir` 时产物约 9 MB。程序只依赖 Python 标准库，无第三方运行时依赖。

@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>JKPanel · 一个 exe，把这套面板装进 Cloudflare</title>
-<meta name="description" content="JKPanel 是单文件 Cloudflare Workers 面板，同时提供 VLESS / Trojan 节点、订阅分发与 Web 管理界面。配套的一键部署工具是 9 MB 的 Windows 单文件程序，无需 Node、Python 或 wrangler。" />
+<title>JKPanel · 单文件 Cloudflare Workers 面板与一键部署工具</title>
+<meta name="description" content="JKPanel 是单文件 Cloudflare Workers 面板，集成 VLESS / Trojan 节点、订阅分发与 Web 管理界面。配套部署工具为 7.3 MB 的 Windows 单文件程序，无需 Node.js、Python 或 wrangler。" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="JKPanel · 一个 exe，把这套面板装进 Cloudflare" />
-<meta property="og:description" content="单文件 Workers 面板，配一个无需运行环境的 Windows 部署工具。" />
+<meta property="og:title" content="JKPanel · 单文件 Cloudflare Workers 面板与一键部署工具" />
+<meta property="og:description" content="单文件 Workers 面板，配套无需运行环境的 Windows 部署工具。" />
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Ccircle cx='128' cy='128' r='121' fill='%23f6f1e4'/%3E%3Ccircle cx='128' cy='128' r='112' fill='none' stroke='%2317160f' stroke-width='7' stroke-opacity='.85'/%3E%3Ctext x='128' y='160' text-anchor='middle' font-family='Georgia,serif' font-size='92' fill='%2317160f'%3EJK%3C/text%3E%3Crect x='104' y='184' width='48' height='6' rx='3' fill='%23a6402a'/%3E%3C/svg%3E">
 <style>
   :root{
@@ -368,11 +368,11 @@
   <section class="hero">
     <div>
       <div class="eyebrow" data-rv>CLOUDFLARE WORKERS · 单文件面板</div>
-      <h1 data-rv data-d="1">一个 exe，<br><span class="kai">把这套面板</span><br>装进 <span class="en">Cloudflare</span></h1>
+      <h1 data-rv data-d="1">一份可执行文件，<br><span class="kai">将完整面板</span><br>部署至 <span class="en">Cloudflare</span></h1>
       <p class="lede" data-rv data-d="2">
-        JKPanel 把 VLESS / Trojan 节点、订阅分发与 Web 管理界面收进同一个 Worker。
-        配套部署工具是 <b>9 MB 的 Windows 单文件程序</b>，登录之后选好域名，点一次就落地——
-        运行机器上不需要 Node、Python 或 wrangler。
+        JKPanel 将 VLESS / Trojan 节点、订阅分发与 Web 管理界面集成于同一个 Worker。
+        配套部署工具为 Windows 平台单文件程序，登录后选择域名并执行一次部署即可完成落地——
+        运行环境无需 Node.js、Python 或 wrangler。
       </p>
       <div class="acts" data-rv data-d="3">
         <a class="btn solid" href="https://github.com/bayueqi/ZQ-JKPanel/releases/latest" target="_blank" rel="noopener">
@@ -381,10 +381,10 @@
         <a class="btn line" href="https://github.com/bayueqi/ZQ-JKPanel" target="_blank" rel="noopener">查看源码</a>
       </div>
       <div class="facts" data-rv data-d="4">
-        <div><b>9.0 MB</b>单文件 exe</div>
+        <div><b>7.3 MB</b>单文件程序</div>
         <div><b>0 依赖</b>无需运行时</div>
         <div><b>2 种方式</b>Workers / Pages</div>
-        <div><b>即用即撤</b>临时 API Token</div>
+        <div><b>按需签发</b>临时 API Token</div>
       </div>
     </div>
 
@@ -436,39 +436,39 @@
 
   <div class="strip">
     <div class="in">
-      <p><b>单文件运行</b>解压即用，不留运行时</p>
+      <p><b>单文件运行</b>免安装，不引入运行时</p>
       <p><b>五项权限</b>Workers / KV / Pages / Zone / DNS</p>
-      <p><b>两种落地</b>自定义域名，或 pages.dev 直连</p>
-      <p><b>部署后仍可管</b>改域名、改密码、删除</p>
+      <p><b>两种方式</b>自定义域名，或 pages.dev 直连</p>
+      <p><b>部署后可维护</b>域名绑定、资源删除</p>
     </div>
   </div>
 
   <section id="ability">
     <div class="wrap">
-      <div class="head" data-rv><span class="no">一</span><h2>部署这一步，不必再开控制台</h2></div>
+      <div class="head" data-rv><span class="no">一</span><h2>部署流程无需进入控制台</h2></div>
       <p class="sub" data-rv data-d="1">
-        手工部署要依次创建 Worker、粘贴代码、建 KV、加绑定、配域名。工具把这套动作收进一次点击，并且只碰它需要碰的东西。
+        手工部署需依次创建 Worker、粘贴代码、创建 KV 命名空间、添加绑定并配置域名。工具将这些步骤合并为一次操作，且仅触碰必需的资源。
       </p>
       <div class="grid">
         <div class="card" data-rv data-d="1">
           <span class="tag">运行环境</span>
-          <h3>不落地任何依赖</h3>
-          <p>PyInstaller 打包的单个可执行文件，内置 HTTP 服务与界面。目标机器只要 Windows x64，不必预先装 Node、Python、wrangler，也不写注册表。</p>
+          <h3>无需安装依赖</h3>
+          <p>由 PyInstaller 打包为单个可执行文件，内置 HTTP 服务与界面。目标机器仅需 Windows x64，无需预装 Node.js、Python 或 wrangler，亦不写入注册表。</p>
         </div>
         <div class="card" data-rv data-d="2">
           <span class="tag amber">权限</span>
-          <h3>只在部署期间持有令牌</h3>
-          <p>登录后由面板接口创建临时 API Token，仅含 Workers Scripts、KV、Pages、Zone、DNS 五项，部署结束立刻撤销，磁盘上不留长期凭据。</p>
+          <h3>令牌仅在部署期间有效</h3>
+          <p>登录后由面板接口创建临时 API Token，权限限于 Workers Scripts、KV、Pages、Zone、DNS 五项，部署结束立即撤销，磁盘上不留长期凭据。</p>
         </div>
         <div class="card" data-rv data-d="1">
           <span class="tag moss">资源</span>
-          <h3>改名之后仍认得出来</h3>
-          <p>识别依据是资源设置里存在名为 JKPanel 的 KV 绑定，而不是名称前缀。Worker 和 Pages 项目改名、换账号重装，管理页依然只列出属于本工具的条目。</p>
+          <h3>资源改名后仍可识别</h3>
+          <p>识别依据为资源设置中是否存在名为 JKPanel 的 KV 绑定，而非名称前缀。Worker 与 Pages 项目改名、或更换账号重新部署后，管理页仍只列出归属本工具的资源。</p>
         </div>
         <div class="card" data-rv data-d="2">
           <span class="tag">维护</span>
-          <h3>部署完成只是开始</h3>
-          <p>可改绑自定义域名、修改面板密码、删除资源，删除立即生效。部署前会比对 <code>_worker.js</code> 的 sha256，与仓库主线一致时不重复下载。</p>
+          <h3>部署完成后仍可维护</h3>
+          <p>支持改绑自定义域名、删除资源，删除立即生效。部署前会比对 <code>_worker.js</code> 的 sha256，与仓库主线一致时不重复下载。</p>
         </div>
       </div>
     </div>
@@ -477,36 +477,36 @@
   <section id="deploy" style="background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0))">
     <div class="wrap">
       <div class="head" data-rv><span class="no">二</span><h2>从下载到可访问</h2></div>
-      <p class="sub" data-rv data-d="1">整个过程在本机完成，Cloudflare 的账号密码不经过工具。登录、验证码、二次验证都在弹出的浏览器窗口里手动通过。</p>
+      <p class="sub" data-rv data-d="1">全部流程在本机完成，Cloudflare 账号凭据不经过工具。登录、验证码与二次验证均在弹出的浏览器窗口中完成。</p>
 
       <div class="flow">
         <ol>
           <li class="step" data-rv data-d="1">
             <div class="dot">01</div>
             <div>
-              <h4>取回 exe</h4>
-              <p>从 Releases 下载最新版本，放进一个独立目录再运行。程序在 <code>127.0.0.1:8790</code> 起本地服务，并自动打开界面。</p>
+              <h4>获取可执行文件</h4>
+              <p>从 Releases 下载最新版本，置于独立目录后运行。程序在 <code>127.0.0.1:8790</code> 启动本地服务，并自动打开界面。</p>
             </div>
           </li>
           <li class="step" data-rv data-d="2">
             <div class="dot">02</div>
             <div>
               <h4>登录 Cloudflare</h4>
-              <p>点「登录 Cloudflare」，工具拉起一个独立的浏览器实例，配置隔离在工具目录内。完成登录后回到界面，账号与域名列表自动读出。</p>
+              <p>点击「登录 Cloudflare」，工具启动独立的浏览器实例，配置隔离在工具目录内。完成登录后返回界面，账号与域名列表自动载入。</p>
             </div>
           </li>
           <li class="step" data-rv data-d="3">
             <div class="dot">03</div>
             <div>
-              <h4>在转盘上选部署</h4>
-              <p>选账号、选域名、选方式。Workers 需要填写要绑定的子域名；Pages 可直接用 <code>&lt;项目名&gt;.pages.dev</code> 先跑通。</p>
+              <h4>选择部署参数</h4>
+              <p>依次选择账号、域名与部署方式。Workers 需填写待绑定的子域名；Pages 可直接使用 <code>&lt;项目名&gt;.pages.dev</code> 先行验证。</p>
             </div>
           </li>
           <li class="step" data-rv data-d="4">
             <div class="dot">04</div>
             <div>
-              <h4>看日志，拿地址</h4>
-              <p>部署过程逐步写入「日志」，结束后给出可访问地址与初始凭据。之后在「管理」里改域名、改密码、删资源。</p>
+              <h4>查看日志与访问地址</h4>
+              <p>部署过程逐步写入「日志」，结束后给出可访问地址与初始凭据。后续可在「管理」中调整域名、删除资源。</p>
             </div>
           </li>
         </ol>
@@ -515,19 +515,19 @@
       <div class="ways">
         <div class="way" data-rv data-d="1">
           <div class="k">Workers</div>
-          <div class="d">功能完整，必须绑自定义域名</div>
+          <div class="d">功能完整，需绑定自定义域名</div>
           <ul>
-            <li>worker 的默认域名不能用于节点</li>
+            <li>Worker 默认域名不可用于节点</li>
             <li>需在所选 Zone 下创建 DNS 记录</li>
             <li>支持 gRPC 传输（需在面板开启）</li>
           </ul>
         </div>
         <div class="way" data-rv data-d="2">
           <div class="k">Pages</div>
-          <div class="d">Direct Upload，可不绑域名</div>
+          <div class="d">Direct Upload，可不绑定域名</div>
           <ul>
             <li>直接使用 <code>项目名.pages.dev</code></li>
-            <li>适合先验证链路是否通</li>
+            <li>适合先行验证链路是否连通</li>
             <li>后续仍可改绑自定义域名</li>
           </ul>
         </div>
@@ -541,28 +541,28 @@
       <p class="sub" data-rv data-d="1"></p>
       <div class="faq">
         <details data-rv data-d="1">
-          <summary>为什么 Worker 必须绑定自定义域名？</summary>
-          <p>Worker 的 <code>workers.dev</code> 默认域名不能作为节点入口使用，因此部署时会要求在所选 Zone 下创建一条子域名记录。Pages 没有这个限制，<code>pages.dev</code> 可以直接访问。</p>
+          <summary>Worker 为何必须绑定自定义域名？</summary>
+          <p>Worker 的 <code>workers.dev</code> 默认域名不可作为节点入口，因此部署时会要求在所选 Zone 下创建一条子域名记录。Pages 无此限制，<code>pages.dev</code> 可直接访问。</p>
         </details>
         <details data-rv data-d="2">
-          <summary>API Token 是从哪里来的？</summary>
-          <p>由面板自身的鉴权接口创建，有效期只覆盖一次部署，权限限定在 Workers Scripts、Workers KV、Pages、Zone、DNS。部署结束后立即撤销，不需要手工去控制台生成，也不会写入配置文件。</p>
+          <summary>API Token 如何生成？</summary>
+          <p>由面板自身的鉴权接口创建，有效期仅覆盖一次部署，权限限定于 Workers Scripts、Workers KV、Pages、Zone、DNS。部署结束后立即撤销，无需手工在控制台生成，也不写入配置文件。</p>
         </details>
         <details data-rv data-d="3">
-          <summary>资源改名后还在管理列表里吗？</summary>
-          <p>在。识别看的是资源设置中的 KV 绑定名（JKPanel），本地部署记录与名称前缀只作兜底，所以改名、换设备重装都不影响识别。管理页也只列 Worker 与 Pages 两类资源。</p>
+          <summary>资源改名后是否仍在管理列表中？</summary>
+          <p>仍在。识别依据为资源设置中的 KV 绑定名（JKPanel），本地部署记录与名称前缀仅作兜底，因此改名或更换设备重装均不影响识别。管理页也只列 Worker 与 Pages 两类资源。</p>
         </details>
         <details data-rv data-d="4">
-          <summary>首次运行被 SmartScreen 拦截？</summary>
-          <p>exe 未做代码签名，Windows 会提示来源不明。点「更多信息」→「仍要运行」即可。程序不申请管理员权限，也不写入注册表。</p>
+          <summary>首次运行时被 SmartScreen 拦截如何处理？</summary>
+          <p>可执行文件未做代码签名，Windows 会提示来源不明。点「更多信息」→「仍要运行」即可。程序不申请管理员权限，也不写入注册表。</p>
         </details>
         <details data-rv data-d="1">
-          <summary>数据保存在哪里？</summary>
-          <p>默认在 exe 同级的 <code>data/</code>：浏览器登录态、<code>_worker.js</code> 缓存、部署记录。目录不可写时退回 <code>%LOCALAPPDATA%\JKPanel\data</code>。删掉该目录等同于重置工具。</p>
+          <summary>数据保存在何处？</summary>
+          <p>默认保存在程序同级的 <code>data/</code> 目录：浏览器登录态、<code>_worker.js</code> 缓存、部署记录。目录不可写时退回 <code>%LOCALAPPDATA%\JKPanel\data</code>。删除该目录等同于重置工具。</p>
         </details>
         <details data-rv data-d="2">
-          <summary>可以离线使用吗？</summary>
-          <p>部署本身需要访问 Cloudflare API 与 GitHub，其余操作（查看资源、改绑定、删除）在登录态有效时可直接进行。源码与构建脚本都在仓库里，也可以自行编译。</p>
+          <summary>是否支持离线使用？</summary>
+          <p>部署需访问 Cloudflare API 与 GitHub；其余操作（查看资源、修改绑定、删除）在登录态有效时可直接进行。源码与构建脚本均在仓库中，亦可自行编译。</p>
         </details>
       </div>
     </div>
@@ -570,7 +570,7 @@
 
   <section class="end">
     <div class="wrap">
-      <h2 data-rv>装一次，之后都在这一页里管</h2>
+      <h2 data-rv>一次部署，后续均可在此界面管理</h2>
       <p data-rv data-d="1">Windows x64 · 单文件 · 无需运行时</p>
       <div class="acts" style="justify-content:center" data-rv data-d="2">
         <a class="btn solid" href="https://github.com/bayueqi/ZQ-JKPanel/releases/latest" target="_blank" rel="noopener">
