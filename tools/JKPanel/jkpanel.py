@@ -512,12 +512,16 @@ class Page:
     def _page_ws(self) -> str:
         with urllib.request.urlopen("http://127.0.0.1:%d/json/list" % _PORT[0], timeout=6) as r:
             targets = json.load(r)
-        page = next((t for t in targets if t.get("type") == "page" and "dash.cloudflare.com" in (t.get("url") or "")), None)
+        # 面板界面自己的标签绝不能拿来注入：wait_dashboard 会把它导航到 Cloudflare，
+        # 表现就是「先打开软件，然后被强制跳走」。
+        ui = "http://127.0.0.1:%d" % PORT
+        pages = [t for t in targets if t.get("type") == "page"]
+        page = next((t for t in pages if "dash.cloudflare.com" in (t.get("url") or "")), None)
         if not page:
-            page = next((t for t in targets if t.get("type") == "page"), None)
+            page = next((t for t in pages if not (t.get("url") or "").startswith(ui)), None)
         if page:
             return page["webSocketDebuggerUrl"]
-        # 端口在监听但标签全关了（只剩扩展的 service worker），新开一个
+        # 没有可用的注入标签（只剩界面本身或扩展的 service worker）：新开一个空标签
         req = urllib.request.Request(
             "http://127.0.0.1:%d/json/new?about:blank" % _PORT[0], method="PUT"
         )
