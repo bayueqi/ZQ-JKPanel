@@ -1793,7 +1793,47 @@ def open_ui(port=None):
         pass
 
 
+_CONSOLE_HOOKS = []
+
+
+def hook_console_close():
+    """控制台窗口被关闭时，立刻结束本进程。
+
+    PyInstaller 的单文件程序由引导进程和业务进程两层组成，两层都挂在同一个
+    控制台上，各自收到 CTRL_CLOSE_EVENT。默认处理会走正常退出流程，本地服务
+    还在处理请求时可能被拖住，表现为窗口没了、进程还在。这里直接退，不留尾巴。
+    """
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.windll.kernel32
+        try:
+            kernel32.SetConsoleTitleW("%s %s" % (APP, VERSION))
+        except Exception:
+            pass
+
+        proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+
+        def on_event(evt):
+            # 2 关闭窗口 / 5 注销 / 6 关机：直接结束，不留后台进程
+            if evt in (2, 5, 6):
+                os._exit(0)
+            # Ctrl+C、Ctrl+Break 交回默认处理，保持中断可用
+            return False
+
+        handler = proto(on_event)
+        _CONSOLE_HOOKS.append(handler)
+        if not kernel32.SetConsoleCtrlHandler(handler, True):
+            _CONSOLE_HOOKS.pop()
+    except Exception:
+        pass
+
+
 def main():
+    hook_console_close()
     global PORT
     port = PORT
     server = None
@@ -1805,9 +1845,11 @@ def main():
         except OSError:
             info = instance_info(port) or {}
             if info.get("version") == VERSION and info.get("build") == BUILD:
-                # 同一份构建已在跑，只把界面叫到前面
+                # 同一份构建已在跑，只把界面叫到前面，本进程退出
+                say("  已在运行：http://127.0.0.1:%d" % port)
                 if not os.environ.get("NO_OPEN"):
                     open_ui(port)
+                time.sleep(2)
                 return
             log("warn", "端口 %d 上是另一份实例（%s/%s），改用 %d"
                 % (port, info.get("version") or "未知", info.get("build") or "旧构建", port + 1))

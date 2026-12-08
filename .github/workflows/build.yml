@@ -45,7 +45,7 @@ jobs:
             'test','idlelib','turtledemo'
           )
           $a = @(
-            '--noconfirm','--clean','--onefile','--windowed',
+            '--noconfirm','--clean','--onefile','--console',
             '--name','JKPanel',
             '--icon','icon/JKPanel.ico',
             '--add-data','ui.html;.',
