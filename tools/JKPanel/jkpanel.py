@@ -186,19 +186,89 @@ def http_get_bytes(url: str, timeout=30) -> bytes:
         return r.read()
 
 
-def download_script() -> dict:
-    buf = http_get_bytes(SCRIPT_URL)
+# 直连 GitHub 的 raw 地址在部分网络下不可达或极慢（实测 >12s 超时）。
+# 这里并发打多个源，谁先返回有效内容用谁；带 fresh 标记的是实时源，
+# 其余是 CDN 缓存源，只在实时源全部失败时兜底。
+SCRIPT_SOURCES = [
+    ("ghfast", "https://ghfast.top/" + SCRIPT_URL, True),
+    ("gh-proxy", "https://gh-proxy.com/" + SCRIPT_URL, True),
+    ("github", SCRIPT_URL, True),
+    ("jsdelivr", "https://cdn.jsdelivr.net/gh/bayueqi/ZQ-JKPanel@main/_worker.js", False),
+    ("gcore", "https://gcore.jsdelivr.net/gh/bayueqi/ZQ-JKPanel@main/_worker.js", False),
+    ("fastly", "https://fastly.jsdelivr.net/gh/bayueqi/ZQ-JKPanel@main/_worker.js", False),
+]
+
+SCRIPT_LOCK = threading.Lock()
+PENDING = {}
+
+
+def valid_script(buf: bytes) -> bool:
     if len(buf) < 5000:
-        raise RuntimeError("下载内容异常（%d 字节）" % len(buf))
+        return False
     text = buf.decode("utf-8", "replace")
-    if "export default" not in text and "addEventListener" not in text:
-        raise RuntimeError("下载内容不是 Worker 脚本")
+    return ("export default" in text) or ("addEventListener" in text)
+
+
+def fetch_script(deadline=5.0):
+    """并发拉取脚本，返回 (buf, 源名)。优先取实时源，超时退回 CDN 缓存源。"""
+    box = []
+    lock = threading.Lock()
+    done = threading.Event()
+
+    def work(name, url, fresh):
+        try:
+            buf = http_get_bytes(url, timeout=max(3.0, deadline))
+            ok = valid_script(buf)
+        except Exception:
+            buf, ok = None, False
+        with lock:
+            box.append((fresh, name, buf if ok else None))
+            if not fresh or ok:
+                done.set()
+
+    ts = []
+    for name, url, fresh in SCRIPT_SOURCES:
+        t = threading.Thread(target=work, args=(name, url, fresh), daemon=True)
+        t.start()
+        ts.append(t)
+
+    end = time.monotonic() + deadline
+    while time.monotonic() < end:
+        with lock:
+            for fresh, name, buf in box:
+                if fresh and buf:
+                    return buf, name
+        if done.is_set() and all(not t.is_alive() for t in ts):
+            break
+        time.sleep(0.05)
+
+    with lock:
+        cached = [(name, buf) for fresh, name, buf in box if buf]
+    if cached:
+        return cached[0][1], cached[0][0]
+    raise RuntimeError("所有下载源均不可达")
+
+
+def save_cache(buf: bytes, source: str) -> dict:
     with open(CACHE_FILE, "wb") as f:
         f.write(buf)
-    meta = {"sha": sha256(buf), "size": len(buf), "at": int(time.time() * 1000), "url": SCRIPT_URL}
+    meta = {"sha": sha256(buf), "size": len(buf), "at": int(time.time() * 1000), "source": source, "url": SCRIPT_URL}
     with open(META_FILE, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
-    return {"buf": buf, "sha": meta["sha"], "size": len(buf), "at": meta["at"], "source": "remote"}
+    return {"buf": buf, "sha": meta["sha"], "size": len(buf), "at": meta["at"], "source": source}
+
+
+def download_script() -> dict:
+    buf, source = fetch_script()
+    return save_cache(buf, source)
+
+
+def take_pending():
+    """检查更新时已经把脚本拉下来了，直接复用，避免再下一次。"""
+    with SCRIPT_LOCK:
+        p = dict(PENDING)
+        PENDING.clear()
+    return p or None
 
 
 def get_script(refresh=False) -> dict:
@@ -206,6 +276,9 @@ def get_script(refresh=False) -> dict:
         c = read_cache()
         if c:
             return c
+    p = take_pending()
+    if p and valid_script(p.get("buf") or b""):
+        return save_cache(p["buf"], p.get("source") or "remote")
     try:
         return download_script()
     except Exception as e:
@@ -218,12 +291,19 @@ def get_script(refresh=False) -> dict:
 
 def check_update() -> dict:
     cache = read_cache()
-    buf = http_get_bytes(SCRIPT_URL)
-    remote = {"sha": sha256(buf), "size": len(buf)}
+    t0 = time.monotonic()
+    buf, source = fetch_script()
+    remote = {"sha": sha256(buf), "size": len(buf), "source": source}
+    has = (not cache) or cache["sha"] != remote["sha"]
+    if has:
+        with SCRIPT_LOCK:
+            PENDING.clear()
+            PENDING.update({"buf": buf, "sha": remote["sha"], "size": remote["size"], "source": source})
     return {
         "remote": remote,
         "current": {"sha": cache["sha"], "size": cache["size"], "at": cache["at"]} if cache else None,
-        "hasUpdate": (not cache) or cache["sha"] != remote["sha"],
+        "hasUpdate": has,
+        "ms": int((time.monotonic() - t0) * 1000),
     }
 
 
@@ -672,14 +752,18 @@ def create_token(account_id: str, zone_id: str, target: str, need_dns: bool) -> 
         """
     )
 
+    kv = ["workers kv storage write", "workers kv storage edit"]
     if target == "pages":
-        need = [["pages write", "pages edit"], ["workers kv storage write", "workers kv storage edit"], ["zone read"]]
+        need = [["pages write", "pages edit"], kv]
     else:
-        need = [["workers scripts write", "workers scripts edit"], ["workers kv storage write", "workers kv storage edit"], ["zone read"]]
+        need = [["workers scripts write", "workers scripts edit"], kv]
 
-    # 绑定自定义域名要落在所选 Zone 的 DNS 上，Workers 与 Pages 都需要
-    if need_dns:
-        need.append(["dns write", "dns edit"])
+    # 权限组要作用在对应资源上：没有指定 Zone 时申请 Zone 级权限会被拒
+    if zone_id:
+        need.append(["zone read"])
+        # 绑定自定义域名要落在所选 Zone 的 DNS 上
+        if need_dns:
+            need.append(["dns write", "dns edit"])
 
     picked = []
     for names in need:
@@ -822,6 +906,7 @@ def deploy(opts: dict) -> dict:
             "hostname": hostname,
             "url": result["url"],
             "tokenId": token_id,
+            "sha": script["sha"],
             "at": int(time.time() * 1000),
         }
     )
@@ -1347,8 +1432,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True})
 
             if path == "/api/script/download":
-                s = download_script()
-                log("ok", "脚本已更新到 %s（%d KB）" % (s["sha"][:8], s["size"] // 1024))
+                try:
+                    s = get_script(refresh=True)
+                except Exception as e:
+                    log("error", "获取脚本失败：%s" % e)
+                    return self._json(200, {"ok": False, "error": str(e)})
+                log("ok", "脚本已就绪 %s（%d KB，源 %s）" % (s["sha"][:8], s["size"] // 1024, s.get("source") or "cache"))
                 return self._json(200, {"ok": True, "script": {"sha": s["sha"], "size": s["size"], "at": s["at"]}})
 
             body = self._body()

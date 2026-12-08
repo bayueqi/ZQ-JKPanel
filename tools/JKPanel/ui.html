@@ -815,7 +815,7 @@ function renderScript() {
     const b = document.createElement('button');
     b.className = 'btn sm ghost';
     b.textContent = '获取';
-    b.onclick = checkScript;
+    b.onclick = () => checkScript(b);
     el.append(b);
     return;
   }
@@ -831,8 +831,14 @@ function renderScript() {
   const b = document.createElement('button');
   b.className = 'btn sm ghost';
   b.textContent = hasUpdate ? '更新' : '检查更新';
-  b.onclick = checkScript;
+  b.onclick = () => (hasUpdate ? updateScript(b) : checkScript(b));
   el.append(b);
+}
+
+async function withBusy(btn, label, fn) {
+  if (btn) { btn.disabled = true; btn.textContent = label; }
+  try { return await fn(); }
+  finally { if (btn && btn.isConnected) btn.disabled = false; }
 }
 
 async function autoCheckScript() {
@@ -857,20 +863,40 @@ async function autoCheckScript() {
   } catch {}
 }
 
-async function checkScript() {
-  try {
-    const j = await (await fetch('/api/script/check')).json();
-    if (j.error) { addLog('warn', '检查更新失败：' + j.error); return; }
-    if (!j.hasUpdate) {
-      hasUpdate = false; renderScript(); toast('已是最新'); return;
-    }
-    addLog('info', '发现新版本 ' + j.remote.sha.slice(0, 8));
-    const d = await (await fetch('/api/script/download', { method: 'POST' })).json();
-    if (!d.ok) throw new Error(d.error || '下载失败');
-    scriptMeta = d.script; hasUpdate = false;
-    renderScript();
-    addLog('ok', '脚本已更新到 ' + d.script.sha.slice(0, 8));
-  } catch (e) { addLog('error', '检查更新失败：' + e.message); }
+async function checkScript(btn) {
+  await withBusy(btn, '检查中', async () => {
+    try {
+      const t0 = performance.now();
+      const j = await (await fetch('/api/script/check')).json();
+      if (j.error) { addLog('warn', '检查更新失败：' + j.error); return; }
+      if (!j.hasUpdate) {
+        hasUpdate = false; renderScript();
+        addLog('ok', '已是最新（' + j.current.sha.slice(0, 8) + '，' + Math.round(performance.now() - t0) + ' ms）');
+        toast('已是最新');
+        return;
+      }
+      addLog('info', '发现新版本 ' + j.remote.sha.slice(0, 8));
+      await pullScript();
+    } catch (e) { addLog('error', '检查更新失败：' + e.message); }
+  });
+  renderScript();
+}
+
+async function updateScript(btn) {
+  await withBusy(btn, '更新中', async () => {
+    try { await pullScript(); }
+    catch (e) { addLog('error', '更新失败：' + e.message); }
+  });
+  renderScript();
+}
+
+async function pullScript() {
+  const d = await (await fetch('/api/script/download', { method: 'POST' })).json();
+  if (!d.ok) throw new Error(d.error || '下载失败');
+  scriptMeta = d.script; hasUpdate = false;
+  renderScript();
+  addLog('ok', '脚本已更新到 ' + d.script.sha.slice(0, 8));
+  toast('脚本已更新');
 }
 
 /* -------------------------------- 登录 --------------------------------- */
