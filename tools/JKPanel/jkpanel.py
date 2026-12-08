@@ -198,16 +198,10 @@ def http_get_bytes(url: str, timeout=30) -> bytes:
         return r.read()
 
 
-# 直连 GitHub 的 raw 地址在部分网络下不可达或极慢（实测 >12s 超时）。
-# 这里并发打多个源，谁先返回有效内容用谁；带 fresh 标记的是实时源，
-# 其余是 CDN 缓存源，只在实时源全部失败时兜底。
+# 只取实时源。CDN（jsDelivr / gcore / fastly）对分支引用有小时级缓存，
+# 拿它的内容判「是否最新」会把改动说成旧的，所以不挂任何缓存源。
 SCRIPT_SOURCES = [
-    ("ghfast", "https://ghfast.top/" + SCRIPT_URL, True),
-    ("gh-proxy", "https://gh-proxy.com/" + SCRIPT_URL, True),
     ("github", SCRIPT_URL, True),
-    ("jsdelivr", "https://cdn.jsdelivr.net/gh/bayueqi/ZQ-JKPanel@main/_worker.js", False),
-    ("gcore", "https://gcore.jsdelivr.net/gh/bayueqi/ZQ-JKPanel@main/_worker.js", False),
-    ("fastly", "https://fastly.jsdelivr.net/gh/bayueqi/ZQ-JKPanel@main/_worker.js", False),
 ]
 
 SCRIPT_LOCK = threading.Lock()
@@ -221,44 +215,46 @@ def valid_script(buf: bytes) -> bool:
     return ("export default" in text) or ("addEventListener" in text)
 
 
-def fetch_script(deadline=5.0):
-    """并发拉取脚本，返回 (buf, 源名)。优先取实时源，超时退回 CDN 缓存源。"""
+def fetch_fresh(deadline=8.0):
+    """只请求实时源，返回 (buf, 源名)。
+
+    这里只要求 HTTP 成功，不校验脚本本身是否可用：远端被改成空文件或
+    半截内容时，同样算一次「远端内容变了」，交给 check_update 判断，
+    再由下载侧决定这份内容能不能覆盖本地缓存。
+    """
     box = []
     lock = threading.Lock()
-    done = threading.Event()
-
-    def work(name, url, fresh):
-        try:
-            buf = http_get_bytes(url, timeout=max(3.0, deadline))
-            ok = valid_script(buf)
-        except Exception:
-            buf, ok = None, False
-        with lock:
-            box.append((fresh, name, buf if ok else None))
-            if not fresh or ok:
-                done.set()
-
     ts = []
+
+    def work(name, url):
+        try:
+            buf = http_get_bytes(url, timeout=deadline)
+            with lock:
+                box.append((name, buf))
+        except Exception:
+            pass
+
     for name, url, fresh in SCRIPT_SOURCES:
-        t = threading.Thread(target=work, args=(name, url, fresh), daemon=True)
+        if not fresh:
+            continue
+        t = threading.Thread(target=work, args=(name, url), daemon=True)
         t.start()
         ts.append(t)
 
     end = time.monotonic() + deadline
     while time.monotonic() < end:
         with lock:
-            for fresh, name, buf in box:
-                if fresh and buf:
-                    return buf, name
-        if done.is_set() and all(not t.is_alive() for t in ts):
+            if box:
+                name, buf = box[0]
+                return buf, name
+        if all(not t.is_alive() for t in ts):
             break
         time.sleep(0.05)
-
     with lock:
-        cached = [(name, buf) for fresh, name, buf in box if buf]
-    if cached:
-        return cached[0][1], cached[0][0]
-    raise RuntimeError("所有下载源均不可达")
+        if box:
+            name, buf = box[0]
+            return buf, name
+    raise RuntimeError("实时源均不可达，无法确认是否有更新")
 
 
 def save_cache(buf: bytes, source: str) -> dict:
@@ -270,11 +266,6 @@ def save_cache(buf: bytes, source: str) -> dict:
     return {"buf": buf, "sha": meta["sha"], "size": len(buf), "at": meta["at"], "source": source}
 
 
-def download_script() -> dict:
-    buf, source = fetch_script()
-    return save_cache(buf, source)
-
-
 def take_pending():
     """检查更新时已经把脚本拉下来了，直接复用，避免再下一次。"""
     with SCRIPT_LOCK:
@@ -283,29 +274,31 @@ def take_pending():
     return p or None
 
 
+def download_script() -> dict:
+    """拉取远端脚本并写入缓存。内容不可用时保留原缓存，只报错不覆盖。"""
+    p = take_pending()
+    if p:
+        buf, source = p.get("buf") or b"", p.get("source") or "remote"
+    else:
+        buf, source = fetch_fresh()
+    if not valid_script(buf):
+        raise RuntimeError("远端脚本内容无效（%d 字节），未覆盖本地缓存" % len(buf))
+    return save_cache(buf, source)
+
+
 def get_script(refresh=False) -> dict:
     if not refresh:
         c = read_cache()
         if c:
             return c
-    p = take_pending()
-    if p and valid_script(p.get("buf") or b""):
-        return save_cache(p["buf"], p.get("source") or "remote")
-    try:
-        return download_script()
-    except Exception as e:
-        c = read_cache()
-        if c:
-            log("warn", "下载失败（%s），改用本地缓存" % e)
-            return c
-        raise
+    return download_script()
 
 
 def check_update() -> dict:
     cache = read_cache()
     t0 = time.monotonic()
-    buf, source = fetch_script()
-    remote = {"sha": sha256(buf), "size": len(buf), "source": source}
+    buf, source = fetch_fresh()
+    remote = {"sha": sha256(buf), "size": len(buf), "source": source, "valid": valid_script(buf)}
     has = (not cache) or cache["sha"] != remote["sha"]
     if has:
         with SCRIPT_LOCK:
@@ -317,6 +310,7 @@ def check_update() -> dict:
         "hasUpdate": has,
         "ms": int((time.monotonic() - t0) * 1000),
     }
+
 
 
 # --------------------------------------------------------------------------
@@ -1665,8 +1659,37 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def open_ui():
+    ui = "http://127.0.0.1:%d" % PORT
     try:
-        webbrowser.open("http://127.0.0.1:%d" % PORT)
+        if cdp_version():
+            req = urllib.request.Request(
+                "http://127.0.0.1:%d/json/new?%s" % (_PORT[0], ui), method="PUT"
+            )
+            urllib.request.urlopen(req, timeout=8).read()
+            return
+        exe = find_browser()
+        if exe:
+            os.makedirs(PROFILE_DIR, exist_ok=True)
+            subprocess.Popen(
+                [
+                    exe,
+                    "--remote-debugging-port=%d" % _PORT[0],
+                    "--user-data-dir=%s" % PROFILE_DIR,
+                    "--remote-allow-origins=*",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--disable-features=msEdgeFirstRunExperience,msEdgeSidebarV2",
+                    "--window-size=1280,940",
+                    ui,
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return
+    except Exception:
+        pass
+    try:
+        webbrowser.open(ui)
     except Exception:
         pass
 

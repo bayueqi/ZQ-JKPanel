@@ -312,7 +312,7 @@
   .ask { font-size: 12px; color: var(--cinnabar); }
 
   .edit { overflow: hidden; max-height: 0; transition: max-height .42s var(--ease); }
-  .item.open .edit { max-height: 520px; }
+  .item.open .edit { max-height: 900px; }
   .edit-in { padding: 4px 0 18px; display: flex; flex-direction: column; gap: 12px; }
   .edit-row { display: flex; align-items: flex-end; gap: 10px; }
   .edit-row .fld { flex: 1; }
@@ -350,7 +350,9 @@
   .pick-pop button:hover { background: rgba(255, 255, 255, .5); color: var(--ink); }
   .pick-pop button.sel { color: var(--cinnabar); }
 
-  .dom-line { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+  .dom-edit { display: flex; flex-direction: column; gap: 8px; }
+  .dom-edit > label { margin-bottom: 0; }
+  .dom-line { display: flex; align-items: center; gap: 10px; padding: 4px 0 7px; border-bottom: 1px solid var(--line-soft); }
   .dom-line .h { flex: 0 1 auto; min-width: 0; font-size: 13.5px; color: var(--moss); word-break: break-all; }
   .dom-line .rm { margin-left: auto; }
   .dom-line .st { font-size: 11px; color: var(--ink-3); }
@@ -906,6 +908,10 @@ async function autoCheckScript() {
       }
       return;
     }
+    if (j.hasUpdate && j.remote && j.remote.valid === false) {
+      addLog('warn', '远端脚本内容无效（' + fmtSize(j.remote.size) + '），本地缓存未改动');
+      return;
+    }
     if (j.hasUpdate) {
       hasUpdate = true;
       scriptMeta = j.current;
@@ -925,6 +931,11 @@ async function checkScript(btn) {
         hasUpdate = false; renderScript();
         addLog('ok', '已是最新（' + j.current.sha.slice(0, 8) + '，' + Math.round(performance.now() - t0) + ' ms）');
         toast('已是最新');
+        return;
+      }
+      if (j.remote && j.remote.valid === false) {
+        addLog('warn', '远端脚本内容无效（' + fmtSize(j.remote.size) + '），本地缓存未改动');
+        toast('远端脚本无效');
         return;
       }
       addLog('info', '发现新版本 ' + j.remote.sha.slice(0, 8));
@@ -1158,12 +1169,7 @@ function showResult(j) {
   open.style.cssText = 'display:inline-flex;align-items:center;text-decoration:none';
   row.append(url, copy, open);
 
-  const tip = document.createElement('small');
-  const onPagesDev = /\.pages\.dev$/i.test(j.url || '');
-  tip.textContent = onPagesDev
-    ? 'pages.dev 默认域，gRPC 节点不可用。可在管理页挂域名。'
-    : 'gRPC 需到域名「网络」页手动开启。';
-  box.append(head, row, tip);
+  box.append(head, row);
 }
 
 /* -------------------------------- 管理 --------------------------------- */
@@ -1306,20 +1312,18 @@ function pickify(sel) {
 }
 
 function domainEditor(parent, hosts, onAdd, onRemove) {
-  const row = document.createElement('div');
-  row.className = 'edit-row';
-  const fld = document.createElement('div');
-  fld.className = 'fld';
+  const box = document.createElement('div');
+  box.className = 'dom-edit';
 
   const lb = document.createElement('label');
   lb.textContent = '自定义域名';
-  fld.append(lb);
+  box.append(lb);
 
   if (!hosts.length) {
     const empty = document.createElement('div');
     empty.className = 'dom-empty';
     empty.textContent = '未绑定';
-    fld.append(empty);
+    box.append(empty);
   }
   hosts.forEach((d) => {
     const line = document.createElement('div');
@@ -1339,9 +1343,13 @@ function domainEditor(parent, hosts, onAdd, onRemove) {
     rm.textContent = '移除';
     rm.onclick = () => onRemove(d.name, rm);
     line.append(rm);
-    fld.append(line);
+    box.append(line);
   });
 
+  const row = document.createElement('div');
+  row.className = 'edit-row';
+  const fld = document.createElement('div');
+  fld.className = 'fld';
   const inp = document.createElement('input');
   inp.placeholder = 'jk.example.com';
   inp.spellcheck = false;
@@ -1354,7 +1362,8 @@ function domainEditor(parent, hosts, onAdd, onRemove) {
   add.onclick = () => onAdd(inp.value.trim(), add);
   row.append(add);
 
-  parent.append(row);
+  box.append(row);
+  parent.append(box);
   return inp;
 }
 
@@ -1424,6 +1433,7 @@ function renderWorkers(list, acct) {
               const c = await (await fetch('/api/script/check')).json();
               if (c.error) throw new Error(c.error);
               if (!c.hasUpdate) { addLog('ok', w.name + ' 已是最新'); toast('已是最新'); return; }
+              if (c.remote && c.remote.valid === false) throw new Error('远端脚本内容无效，未更新');
               addLog('info', '发现新版本 ' + c.remote.sha.slice(0, 8));
               btn.textContent = '更新中';
               await post('/api/refresh', { target: 'workers', accountId: acct, name: w.name });
@@ -1488,6 +1498,7 @@ function renderPages(list, acct) {
               const c = await (await fetch('/api/script/check')).json();
               if (c.error) throw new Error(c.error);
               if (!c.hasUpdate) { addLog('ok', p.name + ' 已是最新'); toast('已是最新'); return; }
+              if (c.remote && c.remote.valid === false) throw new Error('远端脚本内容无效，未更新');
               addLog('info', '发现新版本 ' + c.remote.sha.slice(0, 8));
               btn.textContent = '更新中';
               await post('/api/refresh', { target: 'pages', accountId: acct, name: p.name });
