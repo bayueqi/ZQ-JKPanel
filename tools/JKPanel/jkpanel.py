@@ -634,6 +634,7 @@ class Page:
 
 PAGE = Page()
 BROWSER_PROC = None
+BROWSER_OWNED = []  # 本程序启动过浏览器时记下它的调试端口
 
 
 def launch_browser():
@@ -667,6 +668,7 @@ def launch_browser():
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    BROWSER_OWNED[:] = [_PORT[0]]
     for _ in range(80):
         time.sleep(0.5)
         if cdp_version():
@@ -1785,6 +1787,7 @@ def open_ui(port=None):
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            BROWSER_OWNED[:] = [_PORT[0]]
             return
     except Exception:
         pass
@@ -1794,68 +1797,50 @@ def open_ui(port=None):
         pass
 
 
-def _pid_alive(pid):
-    if os.name != "nt":
-        return True
-    try:
-        import ctypes
-
-        k = ctypes.windll.kernel32
-        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not h:
-            return False
-        code = ctypes.c_ulong(0)
-        k.GetExitCodeProcess(h, ctypes.byref(code))
-        k.CloseHandle(h)
-        return code.value == 259  # STILL_ACTIVE
-    except Exception:
-        return False
-
-
-def shutdown_browser(budget=3.0):
+def shutdown_browser():
     """关掉由本程序启动的浏览器实例。
 
     只认 launch_browser() / open_ui() 自己 Popen 出来的那一份，它的
     user-data-dir 在工具目录下，与用户的日常浏览器互不相干。复用已有调试
-    实例、或走 webbrowser.open 兜底的情况下 BROWSER_PROC 为空，这里直接
-    不动手，避免把用户正在用的窗口一起关掉。
+    实例、或走 webbrowser.open 兜底时这里没有记录，就不动手。
+
+    不能拿 Popen 的进程号判断存活：Edge / Chrome 启动时会把命令转交给真正的
+    浏览器进程，Popen 那个 pid 往往几毫秒后就退出了，真正活着的是另一个进程。
+    所以走 CDP 的 Browser.close —— 它作用于整个浏览器实例，与谁拉起的无关。
     """
-    proc = BROWSER_PROC
-    if proc is None or proc.poll() is not None:
+    if not BROWSER_OWNED:
         return
-    pid = proc.pid
-    t0 = time.monotonic()
+    port = BROWSER_OWNED[0]
     try:
         info = json.loads(
             urllib.request.urlopen(
-                "http://127.0.0.1:%d/json/version" % _PORT[0], timeout=1.2
+                "http://127.0.0.1:%d/json/version" % port, timeout=0.8
             ).read()
         )
         ws = WS()
-        ws.connect(info.get("webSocketDebuggerUrl") or "", timeout=1.2)
+        ws.connect(info.get("webSocketDebuggerUrl") or "", timeout=0.8)
         try:
-            ws.call("Browser.close", {}, timeout=1.0)
+            ws.call("Browser.close", {}, timeout=0.8)
         finally:
             try:
                 ws.close()
             except Exception:
                 pass
+        return
     except Exception:
         pass
-    # 给它一点时间自己收尾（Cookie 落盘要靠这一步），没退再按进程号收
-    while time.monotonic() - t0 < budget:
-        if not _pid_alive(pid):
-            return
-        time.sleep(0.15)
-    try:
-        subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=1.5,
-        )
-    except Exception:
-        pass
+    # CDP 连不上时按进程号收尾，能收多少算多少
+    proc = BROWSER_PROC
+    if proc is not None:
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=1.2,
+            )
+        except Exception:
+            pass
 
 
 _CONSOLE_HOOKS = []
