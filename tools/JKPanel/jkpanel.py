@@ -1749,6 +1749,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def open_ui(port=None):
+    global BROWSER_PROC
     port = port or PORT
     ui = "http://127.0.0.1:%d" % port
     if cdp_version():
@@ -1768,7 +1769,7 @@ def open_ui(port=None):
         exe = find_browser()
         if exe:
             os.makedirs(PROFILE_DIR, exist_ok=True)
-            subprocess.Popen(
+            BROWSER_PROC = subprocess.Popen(
                 [
                     exe,
                     "--remote-debugging-port=%d" % _PORT[0],
@@ -1789,6 +1790,70 @@ def open_ui(port=None):
         pass
     try:
         webbrowser.open(ui)
+    except Exception:
+        pass
+
+
+def _pid_alive(pid):
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong(0)
+        k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return code.value == 259  # STILL_ACTIVE
+    except Exception:
+        return False
+
+
+def shutdown_browser(budget=3.0):
+    """关掉由本程序启动的浏览器实例。
+
+    只认 launch_browser() / open_ui() 自己 Popen 出来的那一份，它的
+    user-data-dir 在工具目录下，与用户的日常浏览器互不相干。复用已有调试
+    实例、或走 webbrowser.open 兜底的情况下 BROWSER_PROC 为空，这里直接
+    不动手，避免把用户正在用的窗口一起关掉。
+    """
+    proc = BROWSER_PROC
+    if proc is None or proc.poll() is not None:
+        return
+    pid = proc.pid
+    t0 = time.monotonic()
+    try:
+        info = json.loads(
+            urllib.request.urlopen(
+                "http://127.0.0.1:%d/json/version" % _PORT[0], timeout=1.2
+            ).read()
+        )
+        ws = WS()
+        ws.connect(info.get("webSocketDebuggerUrl") or "", timeout=1.2)
+        try:
+            ws.call("Browser.close", {}, timeout=1.0)
+        finally:
+            try:
+                ws.close()
+            except Exception:
+                pass
+    except Exception:
+        pass
+    # 给它一点时间自己收尾（Cookie 落盘要靠这一步），没退再按进程号收
+    while time.monotonic() - t0 < budget:
+        if not _pid_alive(pid):
+            return
+        time.sleep(0.15)
+    try:
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=1.5,
+        )
     except Exception:
         pass
 
@@ -1818,8 +1883,12 @@ def hook_console_close():
         proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
 
         def on_event(evt):
-            # 2 关闭窗口 / 5 注销 / 6 关机：直接结束，不留后台进程
+            # 2 关闭窗口 / 5 注销 / 6 关机：先关掉自己拉起的浏览器，再结束进程
             if evt in (2, 5, 6):
+                try:
+                    shutdown_browser()
+                except Exception:
+                    pass
                 os._exit(0)
             # Ctrl+C、Ctrl+Break 交回默认处理，保持中断可用
             return False
