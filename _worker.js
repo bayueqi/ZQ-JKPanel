@@ -71,7 +71,7 @@ function parseTrojanRequest(buffer,pwd){
 
 const json=(c,s=200)=>new Response(JSON.stringify(c),{status:s,headers:{"content-type":"application/json; charset=utf-8"}});
 const b64e=(s)=>{const b=new TextEncoder().encode(s);let bin="";for(let i=0;i<b.length;i+=0x8000)bin+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(bin);};
-// gRPC 服务名里放参数的写法用它：URL 安全、无填充
+
 const b64urlEnc=(s)=>b64e(String(s)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const b64urlDec=(s)=>{
     try{
