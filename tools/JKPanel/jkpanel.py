@@ -69,6 +69,7 @@ PROFILE_DIR = os.path.join(HOME, "browser-profile")
 CACHE_FILE = os.path.join(HOME, "_worker.js")
 META_FILE = os.path.join(HOME, "worker.json")
 STATE_FILE = os.path.join(HOME, "state.json")
+TOKEN_FILE = os.path.join(HOME, "pending_tokens.json")
 
 BROWSERS = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -625,9 +626,12 @@ def page_call(body: str):
     return data
 
 
+_SWEPT = False
+
+
 def read_session():
     PAGE.wait_dashboard()
-    return page_call(
+    res = page_call(
         """
         const acc = await cf("/accounts?per_page=50");
         if (acc.status !== 200) return JSON.stringify({ loggedIn: false, status: acc.status, raw: acc.raw });
@@ -640,6 +644,17 @@ def read_session():
         return JSON.stringify({ loggedIn: true, accounts: accounts, zones: zonesByAccount });
         """
     )
+    # 登录态可用时顺手清一次历史遗留的临时 Token，每次启动只扫一次
+    if isinstance(res, dict) and res.get("loggedIn"):
+        global _SWEPT
+        with STATE_LOCK:
+            run, _SWEPT = (not _SWEPT), True
+        if run:
+            try:
+                sweep_tokens()
+            except Exception:
+                pass
+    return res
 
 
 # --------------------------------------------------------------------------
@@ -822,14 +837,94 @@ def temp_token(account_id: str, zone_id, target: str, need_dns=False) -> dict:
     return t
 
 
-def revoke_token(token: str, token_id: str):
+def read_pending_tokens() -> list:
+    try:
+        with open(TOKEN_FILE, "r", encoding="utf-8") as f:
+            return [x for x in json.load(f) if isinstance(x, str)]
+    except Exception:
+        return []
+
+
+def write_pending_tokens(items: list):
+    try:
+        with open(TOKEN_FILE, "w", encoding="utf-8") as f:
+            json.dump(items[:100], f, indent=2)
+    except Exception:
+        pass
+
+
+def revoke_token(token: str, token_id: str) -> bool:
+    """撤销临时 Token。
+
+    临时 Token 只带 Workers/Pages/KV/DNS 权限，没有「User API Tokens」权限，
+    拿它删自己一定是 403——原来就是这么静默失败的。改用创建它的面板会话来删。
+    """
     if not token_id:
-        return
+        return True
+
+    js = (
+        'const r = await cf("/user/tokens/%s", "DELETE");\n'
+        'if (r.status !== 200) return JSON.stringify({ __err: "HTTP " + r.status });\n'
+        'return JSON.stringify({ data: true });' % token_id
+    )
+    try:
+        page_call(js)
+        log("info", "已撤销临时 Token")
+        return True
+    except Exception as e:
+        log("warn", "会话撤销失败（%s），改用 Token 自身" % e)
+
     try:
         cf_api(token, "DELETE", "/user/tokens/" + token_id)
         log("info", "已撤销临时 Token")
+        return True
+    except Exception as e:
+        log("warn", "临时 Token %s 未撤销，已记入待清理（%s）" % (token_id, e))
+        with STATE_LOCK:
+            pend = read_pending_tokens()
+            if token_id not in pend:
+                write_pending_tokens([token_id] + pend)
+        return False
+
+
+def sweep_tokens() -> int:
+    """清掉本工具建的临时 Token（名字固定为 jkpanel-年月日时分秒）。"""
+    try:
+        items = page_call(
+            """
+            const r = await cf("/user/tokens?per_page=100");
+            if (r.status !== 200) return JSON.stringify({ data: [] });
+            return JSON.stringify({ data: ((r.json && r.json.result) || []).map(x => ({ id: x.id, name: x.name })) });
+            """
+        ) or []
     except Exception:
-        pass
+        return 0
+
+    pend = read_pending_tokens()
+    killed, gone = 0, []
+    for t in items:
+        tid = t.get("id")
+        name = t.get("name") or ""
+        ours = bool(re.match(r"^jkpanel-\d{12}$", name))
+        if not (tid in pend or ours):
+            continue
+        try:
+            page_call(
+                'const r = await cf("/user/tokens/%s", "DELETE");\n'
+                'if (r.status !== 200) return JSON.stringify({ __err: "HTTP " + r.status });\n'
+                'return JSON.stringify({ data: true });' % tid
+            )
+            killed += 1
+            gone.append(tid)
+        except Exception:
+            pass
+
+    left = [x for x in pend if x not in gone and any(t.get("id") == x for t in items)]
+    if left != pend:
+        write_pending_tokens(left)
+    if killed:
+        log("ok", "清理遗留 Token %d 个" % killed)
+    return killed
 
 
 def ensure_namespace(token: str, account_id: str, title="JKPanel") -> str:
@@ -878,22 +973,27 @@ def deploy(opts: dict) -> dict:
     wait_token(token)
 
     ns_id = ensure_namespace(token, account_id)
-    result = {"ok": True, "target": target, "name": name, "hostname": hostname, "token": token, "tokenId": token_id}
-
-    if target == "pages":
-        project = ensure_pages_project(token, account_id, name, ns_id, password)
-        upload_pages(token, account_id, project["name"], script["buf"])
-        if need_domain:
-            bind_pages_domain(token, account_id, zone_id, project["name"], hostname, project["subdomain"])
-            result["url"] = "https://" + hostname
+    result = {"ok": True, "target": target, "name": name, "hostname": hostname}
+    try:
+        if target == "pages":
+            project = ensure_pages_project(token, account_id, name, ns_id, password)
+            upload_pages(token, account_id, project["name"], script["buf"])
+            if need_domain:
+                bind_pages_domain(token, account_id, zone_id, project["name"], hostname, project["subdomain"])
+                result["url"] = "https://" + hostname
+            else:
+                result["url"] = "https://" + project["subdomain"]
+            result["name"] = project["name"]
+            result["pagesDev"] = project["subdomain"]
         else:
-            result["url"] = "https://" + project["subdomain"]
-        result["name"] = project["name"]
-        result["pagesDev"] = project["subdomain"]
-    else:
-        upload_worker(token, account_id, name, script["buf"], worker_metadata(ns_id, password))
-        bind_worker_domain(token, account_id, zone_id, hostname, name)
-        result["url"] = "https://" + hostname
+            upload_worker(token, account_id, name, script["buf"], worker_metadata(ns_id, password))
+            bind_worker_domain(token, account_id, zone_id, hostname, name)
+            result["url"] = "https://" + hostname
+    finally:
+        # 自动建的 Token 用完就撤，不留残渣；手动填的 Token 不动
+        if token_id:
+            revoke_token(token, token_id)
+            token_id = None
 
     result["script"] = {"sha": script["sha"], "size": script["size"]}
     log("ok", "部署完成 → %s" % result["url"])
@@ -905,7 +1005,6 @@ def deploy(opts: dict) -> dict:
             "zoneId": zone_id,
             "hostname": hostname,
             "url": result["url"],
-            "tokenId": token_id,
             "sha": script["sha"],
             "at": int(time.time() * 1000),
         }
