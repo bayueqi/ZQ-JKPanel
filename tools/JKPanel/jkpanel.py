@@ -67,6 +67,18 @@ if not writable(HOME):
     os.makedirs(HOME, exist_ok=True)
 
 PROFILE_DIR = os.path.join(HOME, "browser-profile")
+
+
+def _build_id() -> str:
+    """用程序文件的时间戳区分同一版本号下的不同构建。"""
+    p = sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__)
+    try:
+        return "%d" % int(os.path.getmtime(p))
+    except Exception:
+        return ""
+
+
+BUILD = _build_id()
 CACHE_FILE = os.path.join(HOME, "_worker.js")
 META_FILE = os.path.join(HOME, "worker.json")
 STATE_FILE = os.path.join(HOME, "state.json")
@@ -192,10 +204,21 @@ def read_cache():
     }
 
 
+# 有些机器把 HTTP_PROXY 指向 PAC 脚本地址（如 127.0.0.1:56673），urllib 默认
+# opener 会把它当普通代理，请求发不出去只能等超时。这里先直连，直连不通再回落
+# 到系统代理，两种情况都能覆盖。
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_SYSTEM = urllib.request.build_opener()
+
+
 def http_get_bytes(url: str, timeout=30) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "JKPanel/%s" % VERSION, "Cache-Control": "no-cache"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    try:
+        with _DIRECT.open(req, timeout=min(timeout, 6)) as r:
+            return r.read()
+    except Exception:
+        with _SYSTEM.open(req, timeout=timeout) as r:
+            return r.read()
 
 
 # 只取实时源。CDN（jsDelivr / gcore / fastly）对分支引用有小时级缓存，
@@ -469,12 +492,12 @@ def cdp_call(path, method="GET", timeout=6):
         return {}
 
 
-def instance_version(port):
-    """该端口上跑的是不是 JKPanel，是则返回版本号。"""
+def instance_info(port):
+    """该端口上跑的是不是 JKPanel，是则返回 health。"""
     try:
         with urllib.request.urlopen("http://127.0.0.1:%d/api/health" % port, timeout=2) as r:
             j = json.load(r)
-        return j.get("version") if j.get("app") == APP else None
+        return j if j.get("app") == APP else None
     except Exception:
         return None
 
@@ -1542,6 +1565,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {
                     "app": APP,
                     "version": VERSION,
+                    "build": BUILD,
                     "browser": os.path.basename(browser) if browser else None,
                     "script": {"sha": cache["sha"], "size": cache["size"], "at": cache["at"]} if cache else None,
                     "home": HOME,
@@ -1736,13 +1760,14 @@ def main():
             PORT = port
             break
         except OSError:
-            ver = instance_version(port)
-            if ver == VERSION:
-                # 同版本已在跑，只把界面叫到前面
+            info = instance_info(port) or {}
+            if info.get("version") == VERSION and info.get("build") == BUILD:
+                # 同一份构建已在跑，只把界面叫到前面
                 if not os.environ.get("NO_OPEN"):
                     open_ui(port)
                 return
-            log("warn", "端口 %d 被占用（%s），改用 %d" % (port, ver or "非 JKPanel", port + 1))
+            log("warn", "端口 %d 上是另一份实例（%s/%s），改用 %d"
+                % (port, info.get("version") or "未知", info.get("build") or "旧构建", port + 1))
             port += 1
     if server is None:
         return
