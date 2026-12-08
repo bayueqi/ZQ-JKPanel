@@ -139,7 +139,17 @@ def write_state(state: dict):
         pass
 
 
+RES_LOCK = threading.Lock()
+RES_CACHE = {"key": None, "at": 0.0, "data": None}
+
+
+def res_invalidate():
+    with RES_LOCK:
+        RES_CACHE.update({"key": None, "at": 0.0, "data": None})
+
+
 def remember(entry: dict):
+    res_invalidate()
     with STATE_LOCK:
         s = read_state()
         s["deployments"] = [entry] + [
@@ -1193,13 +1203,18 @@ def list_resources(account_id: str) -> dict:
 
         const out = { workers: [], pages: [] };
 
-        const d = await cf("/accounts/" + A + "/workers/domains");
+        // 三个列表接口互不依赖，并发拿，省掉串行等待
+        const [d, w, p] = await Promise.all([
+          cf("/accounts/" + A + "/workers/domains"),
+          cf("/accounts/" + A + "/workers/scripts"),
+          cf("/accounts/" + A + "/pages/projects"),
+        ]);
+
         const dBy = {};
         if (d.status === 200) (d.json.result || []).forEach((x) => {
           (dBy[x.service] = dBy[x.service] || []).push({ id: x.id, hostname: x.hostname, zone_id: x.zone_id });
         });
 
-        const w = await cf("/accounts/" + A + "/workers/scripts");
         const scripts = w.status === 200 ? (w.json.result || []) : [];
         out.workers = await Promise.all(scripts.map(async (s) => {
           const st = await cf("/accounts/" + A + "/workers/scripts/" + encodeURIComponent(s.id) + "/settings");
@@ -1210,7 +1225,6 @@ def list_resources(account_id: str) -> dict:
           };
         }));
 
-        const p = await cf("/accounts/" + A + "/pages/projects");
         const projects = p.status === 200 ? (p.json.result || []) : [];
         out.pages = await Promise.all(projects.map(async (x) => {
           let hit = false, seen = false;
@@ -1228,7 +1242,16 @@ def list_resources(account_id: str) -> dict:
             const c2 = one.status === 200 ? ((one.json.result || {}).deployment_configs || {}) : {};
             Object.keys(c2).forEach((k) => { if (hasJk((c2[k] || {}).kv_namespaces)) hit = true; });
           }
-          return { name: x.name, subdomain: x.subdomain, created: x.created_on, domains: x.domains || [], fp: hit };
+          // 项目对象里的 domains 只有部分域名（在初始化的不在里面），
+          // 我们自己的项目才额外查一次完整域名表
+          let domains = x.domains || [];
+          if (hit) {
+            const dd = await cf("/accounts/" + A + "/pages/projects/" + encodeURIComponent(x.name) + "/domains");
+            if (dd.status === 200) {
+              domains = ((dd.json.result || []).map((y) => ({ name: y.name, status: y.status })));
+            }
+          }
+          return { name: x.name, subdomain: x.subdomain, created: x.created_on, domains: domains, fp: hit };
         }));
 
         return JSON.stringify({ data: out });
@@ -1245,7 +1268,10 @@ def list_resources(account_id: str) -> dict:
     for p in pages:
         p["mine"] = True
         p["kind"] = "pages"
-        p["domains"] = [x for x in p["domains"] if not x.endswith(".pages.dev")]
+        p["domains"] = [
+            x for x in p["domains"]
+            if not (x.get("name") if isinstance(x, dict) else x).endswith(".pages.dev")
+        ]
 
     return {"workers": workers, "pages": pages, "deployments": deps}
 
@@ -1350,32 +1376,44 @@ def set_worker_domain(body: dict) -> dict:
     zone_id = body.get("zoneId")
     name = body["name"]
     hostname = (body.get("hostname") or "").strip().lower()
+    action = body.get("action") or "replace"
 
     tmp = temp_token(account_id, zone_id, "workers", True)
     token = tmp["value"]
     try:
         items = cf_api(token, "GET", "/accounts/%s/workers/domains" % account_id) or []
-        for d in items:
-            if d.get("service") == name:
-                cf_api(token, "DELETE", "/accounts/%s/workers/domains/%s" % (account_id, d["id"]))
-                log("info", "已解绑 %s" % d.get("hostname"))
+        mine = [d for d in items if d.get("service") == name]
 
-        if hostname:
-            if not zone_id:
-                raise RuntimeError("缺少域名对应的 zone")
-            bind_worker_domain(token, account_id, zone_id, hostname, name)
+        if action == "remove":
+            hit = [d for d in mine if d.get("hostname") == hostname]
+            if not hit:
+                raise RuntimeError("没有绑定 %s" % hostname)
+            for d in hit:
+                cf_api(token, "DELETE", "/accounts/%s/workers/domains/%s" % (account_id, d["id"]))
+                log("ok", "已解绑 %s" % d.get("hostname"))
+        else:
+            if action != "add":
+                for d in mine:
+                    cf_api(token, "DELETE", "/accounts/%s/workers/domains/%s" % (account_id, d["id"]))
+                    log("info", "已解绑 %s" % d.get("hostname"))
+            if hostname:
+                if not zone_id:
+                    raise RuntimeError("缺少域名对应的 zone")
+                if not any(d.get("hostname") == hostname for d in mine):
+                    bind_worker_domain(token, account_id, zone_id, hostname, name)
     finally:
         revoke_token(token, tmp["id"])
 
-    with STATE_LOCK:
-        s = read_state()
-        for d in s["deployments"]:
-            if d.get("target") == "workers" and d.get("name") == name:
-                d["hostname"] = hostname
-                d["url"] = ("https://" + hostname) if hostname else d.get("url")
-        write_state(s)
+    if action == "replace":
+        with STATE_LOCK:
+            s = read_state()
+            for d in s["deployments"]:
+                if d.get("target") == "workers" and d.get("name") == name:
+                    d["hostname"] = hostname
+                    d["url"] = ("https://" + hostname) if hostname else d.get("url")
+            write_state(s)
 
-    return {"ok": True, "hostname": hostname}
+    return {"ok": True, "hostname": hostname, "action": action}
 
 
 def set_pages_domain(body: dict) -> dict:
@@ -1401,14 +1439,14 @@ def set_pages_domain(body: dict) -> dict:
     finally:
         revoke_token(token, tmp["id"])
 
-    with STATE_LOCK:
-        s = read_state()
-        for d in s["deployments"]:
-            if d.get("target") == "pages" and d.get("name") == name:
-                d["hostname"] = hostname if action != "remove" else ""
-                if action != "remove":
+    if action != "remove":
+        with STATE_LOCK:
+            s = read_state()
+            for d in s["deployments"]:
+                if d.get("target") == "pages" and d.get("name") == name:
+                    d["hostname"] = hostname
                     d["url"] = "https://" + hostname
-        write_state(s)
+            write_state(s)
 
     return {"ok": True}
 

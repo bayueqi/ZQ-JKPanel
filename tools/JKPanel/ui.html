@@ -312,10 +312,49 @@
   .ask { font-size: 12px; color: var(--cinnabar); }
 
   .edit { overflow: hidden; max-height: 0; transition: max-height .42s var(--ease); }
-  .item.open .edit { max-height: 300px; }
+  .item.open .edit { max-height: 520px; }
   .edit-in { padding: 4px 0 18px; display: flex; flex-direction: column; gap: 12px; }
   .edit-row { display: flex; align-items: flex-end; gap: 10px; }
   .edit-row .fld { flex: 1; }
+
+  /* 下拉：原生 select 隐藏，点开的是自绘列表 */
+  .pick { position: relative; }
+  .pick > select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+  .pick-btn {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    border: 0; border-bottom: 1px solid var(--line); background: transparent;
+    padding: 8px 0 9px; font-family: var(--sans); font-size: 14.5px; color: var(--ink);
+    text-align: left; cursor: pointer;
+  }
+  .pick-btn .lab { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick-btn .car {
+    width: 0; height: 0; flex: none;
+    border-left: 3.5px solid transparent; border-right: 3.5px solid transparent;
+    border-top: 4.5px solid var(--ink-3); transition: transform .25s var(--ease);
+  }
+  .pick.on .pick-btn .car { transform: rotate(180deg); }
+  .pick-btn:disabled { color: var(--ink-3); cursor: default; }
+  .pick-pop {
+    position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 40;
+    background: var(--paper); border: 1px solid var(--line);
+    box-shadow: 0 14px 30px rgba(28, 27, 21, .13);
+    max-height: 228px; overflow-y: auto; padding: 4px 0;
+    opacity: 0; transform: translateY(-6px); pointer-events: none;
+    transition: opacity .18s var(--ease), transform .18s var(--ease);
+  }
+  .pick.on .pick-pop { opacity: 1; transform: none; pointer-events: auto; }
+  .pick-pop button {
+    display: block; width: 100%; text-align: left; border: 0; background: transparent;
+    padding: 8px 11px; font-family: var(--sans); font-size: 13.5px; color: var(--ink-2); cursor: pointer;
+  }
+  .pick-pop button:hover { background: rgba(255, 255, 255, .5); color: var(--ink); }
+  .pick-pop button.sel { color: var(--cinnabar); }
+
+  .dom-line { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+  .dom-line .h { flex: 0 1 auto; min-width: 0; font-size: 13.5px; color: var(--moss); word-break: break-all; }
+  .dom-line .rm { margin-left: auto; }
+  .dom-line .st { font-size: 11px; color: var(--ink-3); }
+  .dom-empty { font-size: 12px; color: var(--ink-3); padding: 7px 0; }
 
   /* 日志 */
   .logbox { display: flex; flex-direction: column; gap: 1px; padding-bottom: 40px; }
@@ -561,7 +600,8 @@
       <div class="ph">
         <h2>管理</h2>
         <div class="ph-r">
-          <select id="selAccount2" style="width:150px" disabled><option value="">—</option></select>
+          <select id="selAccount2" style="width:132px" disabled><option value="">—</option></select>
+          <select id="selZone2" style="width:160px" disabled><option value="">—</option></select>
           <button class="btn sm" id="btnReload">刷新</button>
         </div>
       </div>
@@ -695,7 +735,9 @@ function setView(v) {
     if (pane) pane.classList.add('on');
   }
   layoutWheel();
+  syncHeader();
   if (v === 'manage') loadResources();
+  if (v === 'log') { const p = $('panel'); p.scrollTop = p.scrollHeight; }
 }
 
 document.querySelectorAll('.sector').forEach((s) => {
@@ -727,30 +769,38 @@ function toast(msg) {
 
 /* -------------------------------- 日志 --------------------------------- */
 
-function addLog(level, msg) {
+function addLog(level, msg, at) {
   const box = $('log');
   const row = document.createElement('div');
   row.className = 'l ' + level;
   const t = document.createElement('span');
   t.className = 't';
-  const d = new Date();
+  const d = at ? new Date(at) : new Date();
   t.textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
   const m = document.createElement('span');
   m.className = 'm';
   m.textContent = msg;
   row.append(t, m);
   box.append(row);
-  box.scrollTop = box.scrollHeight;
+  while (box.children.length > 600) box.removeChild(box.firstChild);
+  if (view === 'log') {
+    const panel = $('panel');
+    if (panel) panel.scrollTop = panel.scrollHeight;
+  }
 }
 
+let polling = false;
 async function pullLogs() {
+  if (polling) return;
+  polling = true;
   try {
     const j = await (await fetch('/api/logs?since=' + lastSeq)).json();
     (j.logs || []).forEach((l) => {
       lastSeq = Math.max(lastSeq, l.seq);
-      addLog(l.level, l.msg);
+      addLog(l.level, l.msg, l.at);
     });
   } catch {}
+  finally { polling = false; }
 }
 const startPoll = () => {
   if (!pollTimer) pollTimer = setInterval(pullLogs, 600);
@@ -802,6 +852,8 @@ async function boot() {
     if (!h.browser) { $('btnLogin').disabled = true; $('btnLogin').textContent = '缺少浏览器'; }
   } catch {}
   renderScript();
+  pullLogs();
+  pollTimer = setInterval(pullLogs, 700);
   await trySession();
   autoCheckScript();
   layoutWheel();
@@ -924,7 +976,11 @@ function fillAccounts() {
   a.innerHTML = ''; b.innerHTML = '';
   session.accounts.forEach((x) => { a.add(new Option(x.name, x.id)); b.add(new Option(x.name, x.id)); });
   a.disabled = false; b.disabled = false;
+  a._pick && a._pick.sync();
+  b._pick && b._pick.sync();
   onAccount();
+  onAccount2();
+  syncHeader();
   checkReady();
 }
 
@@ -963,25 +1019,50 @@ async function waitLogin() {
 
 /* ------------------------------ 账号与域名 ---------------------------- */
 
-function onAccount() {
-  const acct = $('selAccount').value;
+function fillZoneSelect(sel, acct, pickFirst) {
   const zones = (session && session.zones && session.zones[acct]) || [];
-  const zs = $('selZone');
-  zs.innerHTML = '';
-  zones.forEach((z) => zs.add(new Option(z.name + (z.status === 'active' ? '' : '（' + z.status + '）'), z.id)));
-  zs.disabled = !zones.length;
-  if (zones.length) $('inHost').value = 'jk.' + zones[0].name;
+  sel.innerHTML = '';
+  zones.forEach((z) => sel.add(new Option(z.name + (z.status === 'active' ? '' : '（' + z.status + '）'), z.id)));
+  sel.disabled = !zones.length;
+  if (sel._pick) sel._pick.sync();
+  if (pickFirst && zones.length) $('inHost').value = 'jk.' + zones[0].name;
+  return zones;
+}
+
+function onAccount() {
+  fillZoneSelect($('selZone'), $('selAccount').value, true);
   checkReady();
 }
 
-$('selAccount').addEventListener('change', onAccount);
+function onAccount2() {
+  fillZoneSelect($('selZone2'), $('selAccount2').value, false);
+}
+
+function acctName(sel) {
+  const o = sel.options[sel.selectedIndex];
+  return o && o.value ? o.textContent : '';
+}
+
+function syncHeader() {
+  if (!session) { setLogin('未登录'); return; }
+  const sel = (typeof view !== 'undefined' && view === 'manage') ? $('selAccount2') : $('selAccount');
+  setLogin(acctName(sel) || '已登录');
+}
+
+['selAccount', 'selZone', 'selAccount2', 'selZone2'].forEach((id) => pickify($(id)));
+
+$('selAccount').addEventListener('change', () => { onAccount(); syncHeader(); });
 $('selZone').addEventListener('change', () => {
   const z = $('selZone');
   const name = z.options[z.selectedIndex] && z.options[z.selectedIndex].textContent.replace(/（.*?）/g, '');
   if (name) $('inHost').value = 'jk.' + name;
   checkReady();
 });
-$('selAccount2').addEventListener('change', () => { if (managing) loadResources(); });
+$('selAccount2').addEventListener('change', () => {
+  onAccount2();
+  syncHeader();
+  if (managing) loadResources();
+});
 
 /* ------------------------------ 部署参数 ------------------------------- */
 
@@ -1039,7 +1120,6 @@ $('btnDeploy').onclick = async (ev) => {
   } finally {
     checkReady();
     $('deployState').textContent = '';
-    stopPoll();
   }
 };
 
@@ -1167,6 +1247,117 @@ function itemEl({ name, meta, edit, ops }) {
   return wrap;
 }
 
+function pickify(sel) {
+  if (sel._pick) return sel._pick;
+  const wrap = document.createElement('div');
+  wrap.className = 'pick';
+  if (sel.style.width) wrap.style.width = sel.style.width;
+  sel.parentNode.insertBefore(wrap, sel);
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'pick-btn';
+  const lab = document.createElement('span');
+  lab.className = 'lab';
+  const car = document.createElement('span');
+  car.className = 'car';
+  btn.append(lab, car);
+
+  const pop = document.createElement('div');
+  pop.className = 'pick-pop';
+  wrap.append(sel, btn, pop);
+
+  const sync = () => {
+    const o = sel.options[sel.selectedIndex];
+    lab.textContent = o ? o.textContent : '';
+    btn.disabled = sel.disabled;
+  };
+  const build = () => {
+    pop.textContent = '';
+    Array.from(sel.options).forEach((o) => {
+      if (!o.value) return;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = o.textContent;
+      if (o.value === sel.value) b.className = 'sel';
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        sel.value = o.value;
+        sel.dispatchEvent(new Event('change'));
+        wrap.classList.remove('on');
+        sync();
+      };
+      pop.append(b);
+    });
+  };
+
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    if (sel.disabled) return;
+    document.querySelectorAll('.pick.on').forEach((x) => { if (x !== wrap) x.classList.remove('on'); });
+    build();
+    wrap.classList.toggle('on');
+  };
+  document.addEventListener('click', () => wrap.classList.remove('on'));
+  sel.addEventListener('change', sync);
+  sel._pick = { sync };
+  sync();
+  return sel._pick;
+}
+
+function domainEditor(parent, hosts, onAdd, onRemove) {
+  const row = document.createElement('div');
+  row.className = 'edit-row';
+  const fld = document.createElement('div');
+  fld.className = 'fld';
+
+  const lb = document.createElement('label');
+  lb.textContent = '自定义域名';
+  fld.append(lb);
+
+  if (!hosts.length) {
+    const empty = document.createElement('div');
+    empty.className = 'dom-empty';
+    empty.textContent = '未绑定';
+    fld.append(empty);
+  }
+  hosts.forEach((d) => {
+    const line = document.createElement('div');
+    line.className = 'dom-line';
+    const h = document.createElement('span');
+    h.className = 'h';
+    h.textContent = d.name;
+    line.append(h);
+    if (d.status && d.status !== 'active') {
+      const st = document.createElement('span');
+      st.className = 'st';
+      st.textContent = d.status === 'pending' ? '初始化中' : d.status;
+      line.append(st);
+    }
+    const rm = document.createElement('button');
+    rm.className = 'btn sm ghost rm';
+    rm.textContent = '移除';
+    rm.onclick = () => onRemove(d.name, rm);
+    line.append(rm);
+    fld.append(line);
+  });
+
+  const inp = document.createElement('input');
+  inp.placeholder = 'jk.example.com';
+  inp.spellcheck = false;
+  fld.append(inp);
+  row.append(fld);
+
+  const add = document.createElement('button');
+  add.className = 'btn sm';
+  add.textContent = '添加';
+  add.onclick = () => onAdd(inp.value.trim(), add);
+  row.append(add);
+
+  parent.append(row);
+  return inp;
+}
+
 function editRow(parent, label, value, placeholder, buttons) {
   const row = document.createElement('div');
   row.className = 'edit-row';
@@ -1221,15 +1412,20 @@ function renderWorkers(list, acct) {
   if (!list.length) { box.innerHTML = '<div class="empty">暂无</div>'; return; }
 
   list.forEach((w) => {
-    const hosts = (w.domains || []).map((d) => d.hostname);
+    const hosts = (w.domains || []).map((d) => ({ name: d.hostname }));
     const row = itemEl({
       name: w.name,
-      meta: [hosts.length ? hosts.join('  ') : '未绑域名', '改于 ' + ago(Date.parse(w.modified))],
+      meta: [].concat(hosts.length ? hosts.map((d) => d.name) : ['未绑域名'], '改于 ' + ago(Date.parse(w.modified))),
       ops: [
         {
           label: '更新',
-          run: (el, opsBox, btn) => busyBtn(btn, '更新中', async () => {
+          run: (el, opsBox, btn) => busyBtn(btn, '检查中', async () => {
             try {
+              const c = await (await fetch('/api/script/check')).json();
+              if (c.error) throw new Error(c.error);
+              if (!c.hasUpdate) { addLog('ok', w.name + ' 已是最新'); toast('已是最新'); return; }
+              addLog('info', '发现新版本 ' + c.remote.sha.slice(0, 8));
+              btn.textContent = '更新中';
               await post('/api/refresh', { target: 'workers', accountId: acct, name: w.name });
               addLog('ok', '已更新 ' + w.name);
               toast('脚本已更新');
@@ -1248,21 +1444,25 @@ function renderWorkers(list, acct) {
         },
       ],
       edit: (inner) => {
-        const zone = $('selZone').value;
-        editRow(inner, '自定义域名', hosts[0] || '', 'jk.example.com', [
-          {
-            label: '换绑',
-            kind: 'danger',
-            run: (v, btn) => busyBtn(btn, '保存中', async () => {
-              try {
-                await post('/api/worker/domain', { accountId: acct, zoneId: zone, name: w.name, hostname: v });
-                addLog('ok', '域名已改为 ' + (v || '未绑定'));
-                toast('域名已更新');
-                loadResources();
-              } catch (e) { addLog('error', e.message); }
-            }),
-          },
-        ]);
+        const zone = $('selZone2').value || $('selZone').value;
+        domainEditor(inner, hosts,
+          (v, btn) => busyBtn(btn, '添加中', async () => {
+            if (!v) { toast('请填域名'); return; }
+            try {
+              await post('/api/worker/domain', { accountId: acct, zoneId: zone, name: w.name, hostname: v, action: 'add' });
+              addLog('ok', '已挂域名 ' + v);
+              toast('域名已添加');
+              loadResources();
+            } catch (e) { addLog('error', e.message); }
+          }),
+          (v, btn) => busyBtn(btn, '移除中', async () => {
+            try {
+              await post('/api/worker/domain', { accountId: acct, zoneId: zone, name: w.name, hostname: v, action: 'remove' });
+              addLog('ok', '已移除域名 ' + v);
+              toast('域名已移除');
+              loadResources();
+            } catch (e) { addLog('error', e.message); }
+          }));
       },
     });
     box.append(row);
@@ -1276,15 +1476,20 @@ function renderPages(list, acct) {
   if (!list.length) { box.innerHTML = '<div class="empty">暂无</div>'; return; }
 
   list.forEach((p) => {
-    const hosts = (p.domains || []).filter((d) => !d.endsWith('.pages.dev'));
+    const hosts = (p.domains || []).filter((d) => d.name && !d.name.endsWith('.pages.dev'));
     const row = itemEl({
       name: p.name,
-      meta: [hosts.length ? hosts.join('  ') : p.subdomain, '建于 ' + ago(Date.parse(p.created))],
+      meta: [].concat(hosts.length ? hosts.map((d) => d.name) : [p.subdomain], '建于 ' + ago(Date.parse(p.created))),
       ops: [
         {
           label: '更新',
-          run: (el, opsBox, btn) => busyBtn(btn, '更新中', async () => {
+          run: (el, opsBox, btn) => busyBtn(btn, '检查中', async () => {
             try {
+              const c = await (await fetch('/api/script/check')).json();
+              if (c.error) throw new Error(c.error);
+              if (!c.hasUpdate) { addLog('ok', p.name + ' 已是最新'); toast('已是最新'); return; }
+              addLog('info', '发现新版本 ' + c.remote.sha.slice(0, 8));
+              btn.textContent = '更新中';
               await post('/api/refresh', { target: 'pages', accountId: acct, name: p.name });
               addLog('ok', '已更新 ' + p.name);
               toast('脚本已更新');
@@ -1303,34 +1508,25 @@ function renderPages(list, acct) {
         },
       ],
       edit: (inner) => {
-        const zone = $('selZone').value;
-        editRow(inner, '自定义域名', hosts[0] || '', 'jk.example.com', [
-          {
-            label: '添加',
-            kind: 'danger',
-            run: (v, btn) => busyBtn(btn, '添加中', async () => {
-              if (!v) { toast('请填域名'); return; }
-              try {
-                await post('/api/pages/domain', { accountId: acct, zoneId: zone, name: p.name, hostname: v, action: 'add' });
-                addLog('ok', '已挂域名 ' + v);
-                toast('域名已添加');
-                loadResources();
-              } catch (e) { addLog('error', e.message); }
-            }),
-          },
-          {
-            label: '移除',
-            run: (v, btn) => busyBtn(btn, '移除中', async () => {
-              if (!v) { toast('请填域名'); return; }
-              try {
-                await post('/api/pages/domain', { accountId: acct, zoneId: zone, name: p.name, hostname: v, action: 'remove' });
-                addLog('ok', '已移除域名 ' + v);
-                toast('域名已移除');
-                loadResources();
-              } catch (e) { addLog('error', e.message); }
-            }),
-          },
-        ]);
+        const zone = $('selZone2').value || $('selZone').value;
+        domainEditor(inner, hosts,
+          (v, btn) => busyBtn(btn, '添加中', async () => {
+            if (!v) { toast('请填域名'); return; }
+            try {
+              await post('/api/pages/domain', { accountId: acct, zoneId: zone, name: p.name, hostname: v, action: 'add' });
+              addLog('ok', '已挂域名 ' + v);
+              toast('域名已添加');
+              loadResources();
+            } catch (e) { addLog('error', e.message); }
+          }),
+          (v, btn) => busyBtn(btn, '移除中', async () => {
+            try {
+              await post('/api/pages/domain', { accountId: acct, zoneId: zone, name: p.name, hostname: v, action: 'remove' });
+              addLog('ok', '已移除域名 ' + v);
+              toast('域名已移除');
+              loadResources();
+            } catch (e) { addLog('error', e.message); }
+          }));
       },
     });
     box.append(row);
