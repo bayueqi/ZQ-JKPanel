@@ -456,6 +456,29 @@ def cdp_version():
         return None
 
 
+def cdp_call(path, method="GET", timeout=6):
+    """访问本机调试端口，非 JSON 响应按空字典返回。"""
+    req = urllib.request.Request("http://127.0.0.1:%d%s" % (_PORT[0], path), method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        body = r.read()
+    if not body:
+        return {}
+    try:
+        return json.loads(body.decode("utf-8", "replace"))
+    except Exception:
+        return {}
+
+
+def instance_version(port):
+    """该端口上跑的是不是 JKPanel，是则返回版本号。"""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/health" % port, timeout=2) as r:
+            j = json.load(r)
+        return j.get("version") if j.get("app") == APP else None
+    except Exception:
+        return None
+
+
 class Page:
     """维持一条到页面标签的 CDP 连接，断了自动重连。"""
 
@@ -1658,15 +1681,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(500, {"ok": False, "error": str(e)})
 
 
-def open_ui():
-    ui = "http://127.0.0.1:%d" % PORT
-    try:
-        if cdp_version():
-            req = urllib.request.Request(
-                "http://127.0.0.1:%d/json/new?%s" % (_PORT[0], ui), method="PUT"
-            )
-            urllib.request.urlopen(req, timeout=8).read()
+def open_ui(port=None):
+    port = port or PORT
+    ui = "http://127.0.0.1:%d" % port
+    if cdp_version():
+        try:
+            # 已经有界面标签就激活它，不要越开越多
+            for t in cdp_call("/json/list"):
+                if t.get("type") == "page" and (t.get("url") or "").rstrip("/") == ui:
+                    cdp_call("/json/activate/%s" % t.get("id"))
+                    return
+            tab = cdp_call("/json/new?%s" % ui, "PUT", 8)
+            if tab.get("id"):
+                cdp_call("/json/activate/%s" % tab["id"])
             return
+        except Exception:
+            pass
+    try:
         exe = find_browser()
         if exe:
             os.makedirs(PROFILE_DIR, exist_ok=True)
@@ -1679,6 +1710,7 @@ def open_ui():
                     "--no-first-run",
                     "--no-default-browser-check",
                     "--disable-features=msEdgeFirstRunExperience,msEdgeSidebarV2",
+                    "--new-window",
                     "--window-size=1280,940",
                     ui,
                 ],
@@ -1695,12 +1727,24 @@ def open_ui():
 
 
 def main():
-    try:
-        server = ThreadingHTTPServer((HOST, PORT), Handler)
-    except OSError:
-        # 端口被占用：多半是已经在跑了，直接打开界面
-        if not os.environ.get("NO_OPEN"):
-            open_ui()
+    global PORT
+    port = PORT
+    server = None
+    for _ in range(8):
+        try:
+            server = ThreadingHTTPServer((HOST, port), Handler)
+            PORT = port
+            break
+        except OSError:
+            ver = instance_version(port)
+            if ver == VERSION:
+                # 同版本已在跑，只把界面叫到前面
+                if not os.environ.get("NO_OPEN"):
+                    open_ui(port)
+                return
+            log("warn", "端口 %d 被占用（%s），改用 %d" % (port, ver or "非 JKPanel", port + 1))
+            port += 1
+    if server is None:
         return
 
     server.daemon_threads = True
@@ -1713,7 +1757,7 @@ def main():
 
     log("info", "服务已启动 http://127.0.0.1:%d" % PORT)
     if not os.environ.get("NO_OPEN"):
-        threading.Timer(1.0, open_ui).start()
+        threading.Timer(1.0, lambda: open_ui(PORT)).start()
 
     try:
         server.serve_forever()
