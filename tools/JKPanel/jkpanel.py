@@ -29,6 +29,7 @@ VERSION = "1.0.1"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("PORT", "8790"))
 DEBUG_PORT = int(os.environ.get("DEBUG_PORT", "9333"))
+_PORT = [DEBUG_PORT]  # 运行时实际使用的调试端口，复用失败时切到备用端口
 
 SCRIPT_URL = "https://raw.githubusercontent.com/bayueqi/ZQ-JKPanel/refs/heads/main/_worker.js"
 CF_API = "https://api.cloudflare.com/client/v4"
@@ -455,7 +456,7 @@ def find_browser():
 
 def cdp_version():
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/json/version" % DEBUG_PORT, timeout=2) as r:
+        with urllib.request.urlopen("http://127.0.0.1:%d/json/version" % _PORT[0], timeout=2) as r:
             return json.load(r).get("webSocketDebuggerUrl")
     except Exception:
         return None
@@ -469,14 +470,26 @@ class Page:
         self.lock = threading.Lock()
 
     def _page_ws(self) -> str:
-        with urllib.request.urlopen("http://127.0.0.1:%d/json/list" % DEBUG_PORT, timeout=6) as r:
+        with urllib.request.urlopen("http://127.0.0.1:%d/json/list" % _PORT[0], timeout=6) as r:
             targets = json.load(r)
         page = next((t for t in targets if t.get("type") == "page" and "dash.cloudflare.com" in (t.get("url") or "")), None)
         if not page:
             page = next((t for t in targets if t.get("type") == "page"), None)
-        if not page:
+        if page:
+            return page["webSocketDebuggerUrl"]
+        # 端口在监听但标签全关了（只剩扩展的 service worker），新开一个
+        req = urllib.request.Request(
+            "http://127.0.0.1:%d/json/new?about:blank" % _PORT[0], method="PUT"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8) as r:
+                page = json.load(r) or {}
+        except Exception as e:
+            raise WSError("没有可用的页面标签，且新建标签失败：%s" % e)
+        ws = page.get("webSocketDebuggerUrl")
+        if not ws:
             raise WSError("没有可用的页面标签")
-        return page["webSocketDebuggerUrl"]
+        return ws
 
     def connect(self):
         self.close()
@@ -543,9 +556,14 @@ BROWSER_PROC = None
 def launch_browser():
     global BROWSER_PROC
     if cdp_version():
-        log("info", "复用已打开的调试窗口")
-        PAGE.connect()
-        return
+        try:
+            PAGE.connect()
+            log("info", "复用已打开的调试窗口")
+            return
+        except Exception as e:
+            PAGE.close()
+            log("warn", "已有调试窗口无法接管（%s），改用备用端口另起一个" % e)
+            _PORT[0] = DEBUG_PORT + 1 if _PORT[0] == DEBUG_PORT else DEBUG_PORT
     exe = find_browser()
     if not exe:
         raise RuntimeError("没有找到 Edge 或 Chrome")
@@ -554,7 +572,7 @@ def launch_browser():
     BROWSER_PROC = subprocess.Popen(
         [
             exe,
-            "--remote-debugging-port=%d" % DEBUG_PORT,
+            "--remote-debugging-port=%d" % _PORT[0],
             "--user-data-dir=%s" % PROFILE_DIR,
             "--remote-allow-origins=*",
             "--no-first-run",
