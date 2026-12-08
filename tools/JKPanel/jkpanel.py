@@ -7,6 +7,7 @@
 
 import base64
 import hashlib
+import http.client
 import json
 import mimetypes
 import os
@@ -207,18 +208,53 @@ def read_cache():
 # 有些机器把 HTTP_PROXY 指向 PAC 脚本地址（如 127.0.0.1:56673），urllib 默认
 # opener 会把它当普通代理，请求发不出去只能等超时。这里先直连，直连不通再回落
 # 到系统代理，两种情况都能覆盖。
-_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-_SYSTEM = urllib.request.build_opener()
+#
+# 另外 raw.githubusercontent.com 同时有 AAAA 记录，本机 IPv6 不通时
+# socket.create_connection 会逐个 IPv6 地址等满超时（实测 4 条 × 8 秒），
+# 表现就是「请求卡住然后报不可达」。所以连接一律只解析 IPv4。
+class _V4HTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        last = None
+        for af, socktype, proto, _name, sa in socket.getaddrinfo(
+            self.host, self.port, socket.AF_INET, socket.SOCK_STREAM
+        ):
+            sock = None
+            try:
+                sock = socket.socket(af, socktype, proto)
+                sock.settimeout(self.timeout)
+                sock.connect(sa)
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+                return
+            except Exception as e:
+                last = e
+                if sock:
+                    sock.close()
+        raise last or OSError("无法连接 %s" % self.host)
+
+
+class _V4HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_V4HTTPSConnection, req, context=self._context)
+
+
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}), _V4HTTPSHandler())
+_SYSTEM = urllib.request.build_opener(_V4HTTPSHandler())
 
 
 def http_get_bytes(url: str, timeout=30) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "JKPanel/%s" % VERSION, "Cache-Control": "no-cache"})
     try:
-        with _DIRECT.open(req, timeout=min(timeout, 6)) as r:
+        with _DIRECT.open(req, timeout=min(timeout, 8)) as r:
             return r.read()
-    except Exception:
-        with _SYSTEM.open(req, timeout=timeout) as r:
-            return r.read()
+    except Exception as direct:
+        try:
+            with _SYSTEM.open(req, timeout=timeout) as r:
+                return r.read()
+        except Exception as proxied:
+            raise RuntimeError(
+                "直连失败（%s: %s）；系统代理失败（%s: %s）"
+                % (type(direct).__name__, direct, type(proxied).__name__, proxied)
+            )
 
 
 # 只取实时源。CDN（jsDelivr / gcore / fastly）对分支引用有小时级缓存，
@@ -246,6 +282,7 @@ def fetch_fresh(deadline=8.0):
     再由下载侧决定这份内容能不能覆盖本地缓存。
     """
     box = []
+    errs = []
     lock = threading.Lock()
     ts = []
 
@@ -254,8 +291,9 @@ def fetch_fresh(deadline=8.0):
             buf = http_get_bytes(url, timeout=deadline)
             with lock:
                 box.append((name, buf))
-        except Exception:
-            pass
+        except Exception as e:
+            with lock:
+                errs.append("%s → %s" % (name, e))
 
     for name, url, fresh in SCRIPT_SOURCES:
         if not fresh:
@@ -277,7 +315,8 @@ def fetch_fresh(deadline=8.0):
         if box:
             name, buf = box[0]
             return buf, name
-    raise RuntimeError("实时源均不可达，无法确认是否有更新")
+        detail = "；".join(errs)
+    raise RuntimeError("实时源均不可达，无法确认是否有更新" + ("（%s）" % detail if detail else ""))
 
 
 def save_cache(buf: bytes, source: str) -> dict:
