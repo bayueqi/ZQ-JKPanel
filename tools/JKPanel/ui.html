@@ -1082,7 +1082,7 @@ function showResult(j) {
   const onPagesDev = /\.pages\.dev$/i.test(j.url || '');
   tip.textContent = onPagesDev
     ? 'pages.dev 默认域，gRPC 节点不可用。可在管理页挂域名。'
-    : '首次访问用 admin 登录，可在管理页改密码。gRPC 需到域名「网络」页手动开启。';
+    : 'gRPC 需到域名「网络」页手动开启。';
   box.append(head, row, tip);
 }
 
@@ -1263,20 +1263,6 @@ function renderWorkers(list, acct) {
             }),
           },
         ]);
-        editRow(inner, '面板密码', '', '留空不改', [
-          {
-            label: '保存',
-            kind: 'danger',
-            run: (v, btn) => busyBtn(btn, '保存中', async () => {
-              if (!v) { toast('密码为空'); return; }
-              try {
-                await post('/api/refresh', { target: 'workers', accountId: acct, name: w.name, password: v });
-                addLog('ok', '已改密码并重新部署');
-                toast('密码已更新');
-              } catch (e) { addLog('error', e.message); }
-            }),
-          },
-        ]);
       },
     });
     box.append(row);
@@ -1341,20 +1327,6 @@ function renderPages(list, acct) {
                 addLog('ok', '已移除域名 ' + v);
                 toast('域名已移除');
                 loadResources();
-              } catch (e) { addLog('error', e.message); }
-            }),
-          },
-        ]);
-        editRow(inner, '面板密码', '', '留空不改', [
-          {
-            label: '保存',
-            kind: 'danger',
-            run: (v, btn) => busyBtn(btn, '保存中', async () => {
-              if (!v) { toast('密码为空'); return; }
-              try {
-                await post('/api/refresh', { target: 'pages', accountId: acct, name: p.name, password: v });
-                addLog('ok', '已改密码并重新部署');
-                toast('密码已更新');
               } catch (e) { addLog('error', e.message); }
             }),
           },
